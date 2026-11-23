@@ -44,3 +44,10 @@ RC(8,0) RC(8,1) RC(8,2) RC(8,3)
 #define VELVET_RUNTIME_TAPDANCE_DEFINED
 #include <behaviors/runtime_tapdance.dtsi>
 #endif
+
+/* Keep mouse behaviors in the Studio catalog even with no default binding. */
+/ {
+    studio_mouse_behaviors {
+        behaviors = <&mkp &mmv &msc>;
+    };
+};

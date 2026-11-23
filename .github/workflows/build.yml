@@ -27,6 +27,7 @@ jobs:
       - name: Verify and install Pad-only hooks
         run: |
           python3 pad/dual/tests/test_integration.py pad/zmk/app
+          python3 scripts/patch_behavior_names.py pad
           python3 pad/dual/patch_zmk.py pad/zmk/app
       - name: Build image in its linked slot
         run: |
@@ -34,6 +35,11 @@ jobs:
           west build -s zmk/app -d build/${{ matrix.mode }} -b nice_nano//zmk -S studio-rpc-usb-uart -- -DZMK_CONFIG="$GITHUB_WORKSPACE/pad/config" -DSHIELD=pad52840 -DZMK_EXTRA_MODULES="$GITHUB_WORKSPACE/pad/diagnostics;$GITHUB_WORKSPACE/pad/dual" -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/pad/dual/${{ matrix.mode }}.conf" -DEXTRA_DTC_OVERLAY_FILE="$GITHUB_WORKSPACE/pad/dual/${{ matrix.mode }}.overlay"
       - name: Collect internal image and build evidence
         run: |
+          if [ "${{ matrix.mode }}" = standalone ]; then
+            for feature in POINTING RUNTIME_TAPDANCE_STUDIO_RPC RUNTIME_MACRO_STUDIO_RPC RUNTIME_COMBO_STUDIO_RPC FAST_KEYMAP_STUDIO_RPC; do
+              grep -qx "CONFIG_ZMK_${feature}=y" pad/build/standalone/zephyr/.config
+            done
+          fi
           mkdir -p internal
           cp pad/build/${{ matrix.mode }}/zephyr/zmk.uf2 internal/image.uf2
           cp pad/build/${{ matrix.mode }}/zephyr/.config internal/config.txt
@@ -111,7 +117,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           cfg=Path('build/velvet_nano_dongle/zephyr/.config').read_text()
-          for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8']:
+          for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
               assert required+'\n' in cfg,required
           PY
           mkdir -p firmware
