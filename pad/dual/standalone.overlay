@@ -1,5 +1,5 @@
 #include "common.overlay"
-&code_partition { reg = <0x28000 0x5c000>; };
+&code_partition { reg = <0x28000 0x68000>; };
 &storage_partition { reg = <0xec000 0x8000>; };
 
 #include <behaviors/runtime_macro.dtsi>
