@@ -112,6 +112,10 @@ static void send_snapshot(struct k_work *work){
  }
 
  dash_age_data(p+DASH_PACKET_HEADER_SIZE,last,live,now-updated);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+ extern void velvet_dashboard_receive_local(const uint8_t *packet,size_t size);
+ velvet_dashboard_receive_local(p,DASH_PACKET_SIZE);
+#endif
  int send_result=zmk_split_central_send_relay_event(&payload);
  k_spinlock_key_t key=k_spin_lock(&debug_lock);
  selected_theme=p[1];setting_result=get_result;queue_result=send_result;tx_count++;

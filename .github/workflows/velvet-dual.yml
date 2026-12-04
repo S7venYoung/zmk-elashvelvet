@@ -1,0 +1,80 @@
+name: Build Velvet dual images from Pad implementation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  keyboard:
+    runs-on: ubuntu-latest
+    container: zmkfirmware/zmk-build-arm:stable
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [left, dongle, host]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Test Velvet policy and Pad compatibility
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_policy.c -o /tmp/velvet-policy
+          /tmp/velvet-policy
+          python3 velvet/dual/tests/test_package.py
+          python3 velvet/dual/tests/test_integration.py
+          cc -std=c11 -Wall -Wextra -Werror pad/dual/tests/test_policy.c -o /tmp/pad-policy
+          /tmp/pad-policy
+          python3 pad/dual/tests/test_package.py
+          python3 pad/dual/tests/test_integration.py
+      - run: west init -l config && west update --narrow && west zephyr-export
+      - name: Install Velvet hooks
+        run: |
+          python3 scripts/patch_behavior_names.py dependencies
+          python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
+          python3 velvet/dual/patch_zmk.py dependencies/zmk/app
+          python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
+      - name: Build selected keyboard image
+        run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
+      - name: Verify roles, stack guard, addresses and collect evidence
+        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-velvet-${{ matrix.mode }}-DO-NOT-FLASH
+          path: internal/
+          if-no-files-found: error
+  selector:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: carlosperate/arm-none-eabi-gcc-action@v1
+        with:
+          release: '12.3.Rel1'
+      - name: Build Pad-derived selector at nice!nano entry
+        run: |
+          mkdir -p internal
+          arm-none-eabi-gcc -std=c11 -Os -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -ffreestanding -fno-builtin -fno-stack-protector -ffunction-sections -fdata-sections -nostdlib -Wall -Wextra -Werror -Wl,--gc-sections -Wl,-Map,internal/selector.map -T velvet/dual/selector.ld velvet/dual/selector.c -o internal/selector.elf
+          arm-none-eabi-objcopy -O binary internal/selector.elf internal/selector.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: internal-velvet-selector-DO-NOT-FLASH
+          path: internal/
+  package:
+    needs: [keyboard, selector]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: internal-velvet-*
+          path: internal
+      - name: Package complete right image and left firmware
+        run: |
+          mkdir -p firmware
+          python3 velvet/dual/package.py internal/internal-velvet-selector-DO-NOT-FLASH/selector.bin internal/internal-velvet-dongle-DO-NOT-FLASH/image.uf2 internal/internal-velvet-host-DO-NOT-FLASH/image.uf2 firmware/velvet_right_dongle.uf2
+          cp internal/internal-velvet-left-DO-NOT-FLASH/image.uf2 firmware/velvet_left_dongle.uf2
+          cp velvet/dual/README.md firmware/Velvet双模说明.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: velvet-dual-firmware
+          path: firmware/
+          if-no-files-found: error

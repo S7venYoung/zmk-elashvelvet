@@ -1,0 +1,114 @@
+"""Velvet-only hooks, separate from the proven Pad source patches."""
+from pathlib import Path
+import sys
+
+
+def replace(path, old, new, marker):
+    source = path.read_text()
+    if marker in source:
+        return
+    if source.count(old) != 1:
+        raise ValueError(f"Expected one Velvet hook anchor: {path}: {old!r}")
+    path.write_text(source.replace(old, new, 1))
+
+
+def patch(app):
+    app = Path(app)
+    replace(app / "src/main.c", "    settings_load();\n#endif", """    settings_load();
+#endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
+    extern void velvet_link_start(void);
+    velvet_link_start();
+#endif /* VELVET_LINK_START */""", "VELVET_LINK_START")
+    anchor = "        bool pressed = (ev.state == ZMK_KSCAN_EVENT_STATE_PRESSED);"
+    replace(app / "src/physical_layouts.c", anchor, anchor + """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+        extern bool velvet_dual_matrix_event(uint32_t row, uint32_t col, bool pressed);
+        if (velvet_dual_matrix_event(ev.row, ev.column, pressed)) continue;
+#endif
+""", "velvet_dual_matrix_event")
+    peripheral = app / "src/split/bluetooth/peripheral.c"
+    # Use a unique type-128 discovery UUID only on the left's right-host identity.
+    # The GATT service itself is unchanged, as are all Nano/Pad discovery paths.
+    uuid = ", ".join(f"0x{x:02x}" for x in
+                    [0x8a, 0x61, 0x47, 0xb0, 0x24, 0x99, 0x4f, 0x82,
+                     0x9a, 0xe1, 0x5b, 0xc7, 0x11, 0x6e, 0x40, 0x02])
+    replace(peripheral, "static bool is_connected = false;", """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+#include <zephyr/sys/atomic.h>
+static atomic_t velvet_identity;
+uint8_t velvet_left_identity(void) { return (uint8_t)atomic_get(&velvet_identity); }
+static const struct bt_data velvet_host_ad[] = {
+    BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
+    BT_DATA_BYTES(BT_DATA_UUID128_ALL, """ + uuid + """),
+};
+#endif
+static bool is_connected = false;""", "static atomic_t velvet_identity;")
+    replace(peripheral, "    bt_foreach_bond(BT_ID_DEFAULT, each_bond, &central_addr);", """
+    uint8_t identity = BT_ID_DEFAULT;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    identity = velvet_left_identity();
+#endif
+    bt_foreach_bond(identity, each_bond, &central_addr);""", "identity = velvet_left_identity();")
+    replace(peripheral, "        return bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);", """
+        adv_param.id = identity; /* VELVET_DIRECTED_ID */
+        return bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);""", "VELVET_DIRECTED_ID")
+    replace(peripheral, "        return bt_le_adv_start(BT_LE_ADV_CONN_FAST_2, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);", """
+        struct bt_le_adv_param param = *BT_LE_ADV_CONN_FAST_2;
+        param.id = identity; /* VELVET_UNBONDED_ID */
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        if (identity != BT_ID_DEFAULT)
+            return bt_le_adv_start(&param, velvet_host_ad, ARRAY_SIZE(velvet_host_ad), NULL, 0);
+#endif
+        return bt_le_adv_start(&param, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);""", "VELVET_UNBONDED_ID")
+    replace(peripheral, "K_WORK_DEFINE(advertising_work, advertising_cb);", """K_WORK_DEFINE(advertising_work, advertising_cb);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+static void velvet_disconnect(struct bt_conn *conn, void *user_data) {
+    int *error = user_data;
+    struct bt_conn_info info;
+    if (!bt_conn_get_info(conn, &info) && info.role == BT_CONN_ROLE_PERIPHERAL) {
+        int rc = bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+        if (!rc) *error = 0;
+        else if (*error != 0) *error = rc;
+    }
+}
+int velvet_left_select_identity(uint8_t identity) {
+    uint8_t old = velvet_left_identity();
+    if (old == identity) return 0;
+    k_work_cancel(&advertising_work);
+    int err = bt_le_adv_stop();
+    if (err && err != -EALREADY) return err;
+    atomic_set(&velvet_identity, identity);
+    int disconnect_error = -ENOTCONN;
+    bt_conn_foreach(BT_CONN_TYPE_LE, velvet_disconnect, &disconnect_error);
+    if (disconnect_error != 0 && disconnect_error != -ENOTCONN) {
+        atomic_set(&velvet_identity, old);
+        if (enabled) k_work_submit(&advertising_work);
+        return disconnect_error;
+    }
+    /* Connected objects resume advertising in the standard recycled callback. */
+    if (disconnect_error == -ENOTCONN && enabled) {
+        low_duty_advertising = false;
+        k_work_submit(&advertising_work);
+    }
+    return 0;
+}
+#endif""", "int velvet_left_select_identity(")
+    central = app / "src/split/bluetooth/central.c"
+    source = central.read_text()
+    if "VELVET_HOST_DISCOVERY" not in source:
+        start = source.index("static bool split_central_eir_parse")
+        end = source.index("static void split_central_device_found", start)
+        parser = source[start:end].replace("ZMK_SPLIT_BT_SERVICE_UUID", "VELVET_DISCOVERY_UUID")
+        source = source[:start] + """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+#define VELVET_DISCOVERY_UUID """ + uuid + """
+#else
+#define VELVET_DISCOVERY_UUID ZMK_SPLIT_BT_SERVICE_UUID
+#endif /* VELVET_HOST_DISCOVERY */
+""" + parser + source[end:]
+        central.write_text(source)
+
+
+if __name__ == "__main__":
+    patch(sys.argv[1])

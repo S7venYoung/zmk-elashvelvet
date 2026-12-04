@@ -1,0 +1,63 @@
+"""CI checks compiled evidence, not merely requested Kconfig options."""
+from pathlib import Path
+import re
+import shutil
+import sys
+from package import LAYOUT, read_uf2
+
+
+def collect(mode, build, output):
+    artifact = {"left": "velvet_left_dongle", "dongle": "velvet_right_dongle",
+                "host": "velvet_right_host_internal"}[mode]
+    src = Path(build) / artifact / "zephyr"
+    cfg = (src / ".config").read_text().splitlines()
+    required = [
+        "CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=6000",
+        "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096",
+        "CONFIG_HW_STACK_PROTECTION=y", "CONFIG_MPU_STACK_GUARD=y",
+        "CONFIG_ZMK_DISPLAY=y", "CONFIG_VELVET_DASHBOARD_DISPLAY=y",
+        "CONFIG_ZMK_BACKLIGHT=y", "CONFIG_ZMK_BACKLIGHT_ON_START=y",
+    ]
+    if mode == "left":
+        required += ["CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
+                     "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
+        start, limit = 0x26000, LAYOUT["SLOT_A_NVS"]
+    else:
+        slot = int(mode == "host")
+        required += ["CONFIG_VELVET_DUAL_RIGHT=y", f"CONFIG_VELVET_DUAL_SLOT={slot}"]
+        start, limit = (LAYOUT[f"SLOT_{'B' if slot else 'A'}_{k}"] for k in ("START", "LIMIT"))
+        if slot:
+            required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
+                         "CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=1",
+                         "CONFIG_BT_MAX_PAIRED=6", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2"]
+            for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
+                            "RUNTIME_TAPDANCE_STUDIO_RPC", "RUNTIME_MACRO_STUDIO_RPC",
+                            "RUNTIME_COMBO_STUDIO_RPC", "DEVICE_INFO_STUDIO_RPC",
+                            "DEVTOOL_STACK_USAGE"):
+                required.append(f"CONFIG_ZMK_{feature}=y")
+        else:
+            required += ["# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
+    for expected in required:
+        if expected not in cfg:
+            raise ValueError(f"{artifact}: missing actual setting {expected}")
+    data = read_uf2(src / "zmk.uf2", start, limit)
+    if mode != "left":
+        # Runtime BUILD_ASSERT also checks these; verify the built DTS as evidence.
+        dts = (src / "zephyr.dts").read_text()
+        assert 'label = "velvet-dual-mode";' in dts
+    symbols = (src / "zmk.map").read_text()
+    required_symbols = ["velvet_left_select_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
+    if mode == "host":
+        required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
+    for name in required_symbols:
+        assert re.search(r"\b" + name + r"\b", symbols), (artifact, name)
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    for old, new in (("zmk.uf2", "image.uf2"), (".config", "config.txt"),
+                     ("zephyr.dts", "zephyr.dts"), ("zmk.map", "zmk.map")):
+        shutil.copyfile(src / old, output / new)
+    print(f"{artifact}: {len(data)} bytes, 0x{start:x}..0x{start+len(data):x}, role/stack/display verified")
+
+
+if __name__ == "__main__":
+    collect(*sys.argv[1:])

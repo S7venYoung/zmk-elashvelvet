@@ -1,0 +1,47 @@
+#include <assert.h>
+#include <string.h>
+#include <stdio.h>
+#include "../policy.h"
+#include "../link.h"
+int main(void) {
+    assert(velvet_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926u);
+    uint32_t words[8]; memset(words, 255, sizeof(words));
+    assert(velvet_read_mode(words, 8) == 0);
+    words[0] = VELVET_MODE_MAGIC | 1; /* Torn record must not select B. */
+    assert(velvet_read_mode(words, 8) == 0);
+    words[1] = ~words[0]; assert(velvet_read_mode(words, 8) == 1);
+    words[2] = VELVET_MODE_MAGIC; words[3] = ~words[2]; assert(velvet_read_mode(words, 8) == 0);
+    words[4] = 0x12345678; words[5] = ~words[4]; assert(velvet_read_mode(words, 8) == 0);
+    assert(velvet_vector_valid(0x20040000, 0x27009, 0x27000, 0x28000));
+    assert(!velvet_vector_valid(0x20040004, 0x27009, 0x27000, 0x28000));
+    assert(!velvet_vector_valid(0x20040000, 0x26009, 0x27000, 0x28000));
+    assert(!velvet_vector_valid(0x20040000, 0x27008, 0x27000, 0x28000));
+    assert(VELVET_SLOT_A_LIMIT == VELVET_SLOT_B_START && VELVET_SLOT_B_LIMIT == VELVET_SLOT_B_NVS);
+    assert(VELVET_SLOT_B_NVS + 0x4000 == VELVET_MODE_JOURNAL);
+    assert(VELVET_MODE_JOURNAL + VELVET_PAGE_SIZE == VELVET_SLOT_A_NVS);
+    struct velvet_chord_state chord = {0}; bool switched;
+    assert(!velvet_chord_event(&chord, 0, true, 0, &switched));
+    assert(velvet_chord_event(&chord, 5, true, 100, &switched));
+    assert(!velvet_chord_event(&chord, 0, false, 2200, &switched) && !switched);
+    assert(velvet_chord_event(&chord, 5, false, 2300, &switched) && switched);
+    memset(&chord, 0, sizeof(chord));
+    velvet_chord_event(&chord, 0, true, 0, &switched);
+    velvet_chord_event(&chord, 5, true, 100, &switched);
+    velvet_chord_event(&chord, 5, false, 500, &switched);
+    velvet_chord_event(&chord, 0, false, 600, &switched); assert(!switched);
+    memset(&chord, 0, sizeof(chord));
+    velvet_chord_event(&chord, 0, true, 0, &switched);
+    velvet_chord_event(&chord, 5, true, 100, &switched);
+    velvet_chord_event(&chord, 1, true, 2200, &switched);
+    velvet_chord_event(&chord, 1, false, 2300, &switched);
+    velvet_chord_event(&chord, 5, false, 2400, &switched);
+    velvet_chord_event(&chord, 0, false, 2500, &switched); assert(!switched);
+    assert(velvet_choose_host(0, false, true) == 0);
+    assert(velvet_choose_host(0, true, true) == 1); /* leave Nano for right */
+    assert(velvet_choose_host(1, false, true) == 1); /* packet loss is not a mode switch */
+    assert(velvet_choose_host(1, false, false) == 0); /* disconnected + expired -> Nano */
+    assert(velvet_host_live(true, UINT32_MAX - 5, 10));
+    assert(!velvet_host_live(true, 100, 6100));
+    assert(!velvet_host_live(false, 100, 101));
+    puts("Velvet dual policy: CRC, torn records, mode replay, vector validation and partitions passed");
+}

@@ -6,7 +6,11 @@
 #include <zephyr/sys/atomic.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+#include <zmk/endpoints.h>
+#else
 #include <zmk/split/bluetooth/peripheral.h>
+#endif
 #include "themes/cat/cat_frame.h"
 #include "themes/cat/cat_l8.h"
 #include "themes/cat/cat_layer.h"
@@ -99,10 +103,37 @@ ZMK_LISTENER(velvet_dashboard,on_event);
 ZMK_SUBSCRIPTION(velvet_dashboard,zmk_battery_state_changed);
 ZMK_SUBSCRIPTION(velvet_dashboard,zmk_relay_event_received);
 
+static bool panel_connected(void) {
+#if defined(CONFIG_VELVET_DUAL_RIGHT) && defined(CONFIG_VELVET_DUAL_SLOT) && CONFIG_VELVET_DUAL_SLOT == 1
+ return zmk_endpoint_is_connected();
+#else
+ return zmk_split_bt_peripheral_is_connected();
+#endif
+}
+/* The standalone right is itself a central: feed its existing renderer the
+ * same packet sent to the left instead of calling peripheral-only APIs. */
+#if defined(CONFIG_VELVET_DUAL_RIGHT) && defined(CONFIG_VELVET_DUAL_SLOT) && CONFIG_VELVET_DUAL_SLOT == 1
+void velvet_dashboard_receive_local(const uint8_t *packet,size_t size) {
+ if(!dash_theme_packet_valid(packet,size))return;
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ theme=packet[1];theme_known=true;output=packet[2];profile=packet[3];
+ memcpy(host,packet+DASH_PACKET_HEADER_SIZE,sizeof(host));
+ received=true;received_at=k_uptime_get_32();atomic_inc(&received_count);
+ bool dirty=theme!=saved_theme;
+ k_spin_unlock(&lock,key);
+ if(dirty)k_work_schedule(&theme_save_work,K_MSEC(CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE));
+}
+void velvet_dashboard_layer_local(const uint8_t *packet,size_t size) {
+ k_spinlock_key_t key=k_spin_lock(&lock);
+ (void)cat_layer_accept(&layer,packet,size,k_uptime_get_32());
+ k_spin_unlock(&lock,key);
+}
+#endif
+
 static void refresh(lv_timer_t *timer){
  ARG_UNUSED(timer);uint32_t now=k_uptime_get_32();uint8_t selected,b=(uint8_t)atomic_get(&battery);
  view.keyboard=(struct panel_status){.side=IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT)?'L':'R',
- .connected=zmk_split_bt_peripheral_is_connected(),.battery_valid=b<=100,.battery=b};
+ .connected=panel_connected(),.battery_valid=b<=100,.battery=b};
  k_spinlock_key_t key=k_spin_lock(&lock);selected=theme;bool known=theme_known;
  view.keyboard.layer=layer.layer;view.keyboard.layer_valid=view.keyboard.connected&&cat_layer_live(&layer,now);
  bool fresh=received&&view.keyboard.connected&&(uint32_t)(now-received_at)<3000u;
@@ -132,6 +163,7 @@ lv_obj_t *zmk_display_status_screen(void){
 }
 
 /* An independent heartbeat distinguishes stopped LVGL refresh from lost RX. */
+#if !IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) || CONFIG_VELVET_DUAL_SLOT == 0
 static void publish_display_ack(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(display_ack_work,publish_display_ack);
 static void publish_display_ack(struct k_work *work) {
@@ -155,3 +187,4 @@ static int init_display_ack(void) {
  k_work_schedule(&display_ack_work,K_SECONDS(3));return 0;
 }
 SYS_INIT(init_display_ack,APPLICATION,90);
+#endif

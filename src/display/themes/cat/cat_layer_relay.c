@@ -20,6 +20,10 @@ static void publish_layer(struct k_work *work) {
     strcpy(payload.event_type,CAT_LAYER_EVENT);
     payload.event_data[0]=1;
     payload.event_data[1]=zmk_keymap_highest_layer_active();
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+    extern void velvet_dashboard_layer_local(const uint8_t *packet,size_t size);
+    velvet_dashboard_layer_local(payload.event_data,2);
+#endif
     /* Existing split transport broadcasts a tiny snapshot to connected halves. */
     (void)zmk_split_central_send_relay_event(&payload);
     k_work_reschedule(&cat_layer_work,K_SECONDS(1));
