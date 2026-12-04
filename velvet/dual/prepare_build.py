@@ -40,9 +40,9 @@ def prepare(mode):
         # Full host features come from the working Pad configuration, not Nano.
         snippet = "studio-rpc-usb-uart"
         conf.insert(0, extra / "dya.conf")
-    args += ' -DEXTRA_CONF_FILE="' + ";".join(str(p) for p in conf) + '"'
+    args += " -DEXTRA_CONF_FILE=" + ";".join(str(p) for p in conf)
     if mode != "left":
-        args += f' -DEXTRA_DTC_OVERLAY_FILE="{extra / (mode + ".overlay")}"'
+        args += f' -DEXTRA_DTC_OVERLAY_FILE={extra / (mode + ".overlay")}'
     artifact = {
         "left": "velvet_left_dongle",
         "dongle": "velvet_right_dongle",

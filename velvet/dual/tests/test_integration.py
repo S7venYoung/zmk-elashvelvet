@@ -1,7 +1,6 @@
 """Exercise Velvet hooks on a disposable copy of the actual ZMK checkout."""
 from pathlib import Path
 import importlib.util
-import shutil
 import sys
 import tempfile
 
@@ -51,8 +50,32 @@ def test_pad_files_unchanged():
     assert "VELVET_" not in (ROOT / "pad/dual/src/mode_switch.c").read_text()
 
 
+def test_build_arguments():
+    prepare = load("velvet_build", ROOT / "velvet/dual/prepare_build.py")
+    with tempfile.TemporaryDirectory() as temporary:
+        prepare.ROOT = Path(temporary)
+        directory = prepare.ROOT / "velvet/dual"
+        directory.mkdir(parents=True)
+        for mode in ("left", "dongle", "host"):
+            generated = prepare.prepare(mode).read_text()
+            args = next(line.split(": ", 1)[1].strip("'") for line in generated.splitlines()
+                        if "cmake-args: " in line)
+            tokens = args.split()
+            selected = [token.split("=", 1)[1] for token in tokens
+                        if token.startswith("-DEXTRA_CONF_FILE=")]
+            assert len(selected) == 1
+            paths = selected[0].split(";")
+            assert paths[-1] == str(directory / (mode + ".conf"))
+            assert len(paths) == (2 if mode == "host" else 1)
+            assert all('"' not in path and "'" not in path for path in paths)
+            overlay = [token.split("=", 1)[1] for token in tokens
+                       if token.startswith("-DEXTRA_DTC_OVERLAY_FILE=")]
+            assert overlay == ([] if mode == "left" else [str(directory / (mode + ".overlay"))])
+
+
 if __name__ == "__main__":
     test_pad_files_unchanged()
+    test_build_arguments()
     if len(sys.argv) > 1:
         test_patch_contract(Path(sys.argv[1]))
-    print("Velvet integration: Pad isolation, patch anchors, host UUID and idempotence passed")
+    print("Velvet integration: Pad isolation, CMake argv paths, patch anchors, host UUID and idempotence passed")

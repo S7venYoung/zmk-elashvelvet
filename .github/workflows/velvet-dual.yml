@@ -1,15 +1,6 @@
 name: Build Velvet dual images from Pad implementation
 on:
-  push:
-    branches:
-      - codex/pad52840-dual-mode
-    paths:
-      - '.github/workflows/velvet-dual.yml'
-      - 'velvet/**'
-      - 'pad/**'
-      - 'src/display/**'
-      - 'CMakeLists.txt'
-      - 'Kconfig'
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read

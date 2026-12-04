@@ -32,7 +32,7 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 | 地址 | 内容 |
 | --- | --- |
 | `0x26000` | Pad 方案同款镜像选择器 |
-| `0x27000–0x81fff` | Nano/Dongle 模式右手镜像，约 372 KiB |
+| `0x27000–0x81fff` | Nano/Dongle 模式右手镜像，364 KiB |
 | `0x82000–0xe6fff` | 独立主机右手镜像，约 404 KiB |
 | `0xe7000–0xeafff` | 独立主机设置 |
 | `0xeb000` | 共用模式记录 |
@@ -43,7 +43,9 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 
 ## 构建
 
-`.github/workflows/velvet-dual.yml` 分别构建左手、右手 Dongle 镜像、右手独立镜像，并验证：
+从现有 `build.yml` 手动构建入口选择 `target=velvet`，调用 `.github/workflows/velvet-dual.yml`。选择 `target=pad` 时保留原 Pad 与 Nano 构建。两个入口均不在推送时自动构建。
+
+Velvet 工作流分别构建左手、右手 Dongle 镜像、右手独立镜像，并验证：
 
 - 真实配置中的 6000 字节低优先级线程栈、4096 字节系统工作队列栈和 MPU 栈保护。
 - 左右手角色、DYA 模块、显示主题、鼠标和三种运行时行为。
