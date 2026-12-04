@@ -32,8 +32,8 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 | 地址 | 内容 |
 | --- | --- |
 | `0x26000` | Pad 方案同款镜像选择器 |
-| `0x27000–0x76fff` | Nano/Dongle 模式右手镜像，320 KiB |
-| `0x77000–0xe6fff` | 独立主机右手镜像，448 KiB |
+| `0x27000–0x72fff` | Nano/Dongle 模式右手镜像，304 KiB |
+| `0x73000–0xe6fff` | 独立主机右手镜像，464 KiB |
 | `0xe7000–0xeafff` | 独立主机设置 |
 | `0xeb000` | 共用模式记录 |
 | `0xec000–0xf3fff` | 原 Dongle 设置和配对 |
