@@ -34,6 +34,8 @@ def prepare(mode):
         "host": "velvet_right nice_view_custom",
     }[mode]
     conf = [extra / f"{mode}.conf"]
+    if mode != "left":
+        conf.insert(0, extra / "display.conf")
     args = BASE_ARGS[mode]
     snippet = ""
     if mode == "host":

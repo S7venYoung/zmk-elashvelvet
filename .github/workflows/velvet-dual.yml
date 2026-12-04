@@ -43,6 +43,17 @@ jobs:
           name: internal-velvet-${{ matrix.mode }}-DO-NOT-FLASH
           path: internal/
           if-no-files-found: error
+      - name: Collect failed build evidence
+        if: failure()
+        run: |
+          mkdir -p failure-evidence
+          find build -type f \( -name '.config' -o -name '*map' -o -name 'zephyr.dts' \) -exec cp --parents {} failure-evidence/ \;
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-velvet-${{ matrix.mode }}
+          path: failure-evidence/
+          if-no-files-found: ignore
   selector:
     runs-on: ubuntu-24.04
     steps:

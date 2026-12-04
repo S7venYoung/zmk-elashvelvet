@@ -37,6 +37,7 @@ static void beacon_tick(struct k_work *work) {
     if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
     if (!beacon_running) k_work_reschedule(&beacon_work, K_SECONDS(1));
 }
+__attribute__((used, noinline))
 void velvet_link_start(void) {
     k_work_schedule(&beacon_work, K_NO_WAIT);
 }
@@ -130,6 +131,7 @@ static void select_host(struct k_work *work) {
 retry:
     k_work_reschedule(&select_work, K_MSEC(500));
 }
+__attribute__((used, noinline))
 void velvet_link_start(void) {
     bt_addr_le_copy(&known_host, BT_ADDR_LE_NONE);
     k_work_schedule(&select_work, K_NO_WAIT);

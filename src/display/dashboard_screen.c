@@ -113,6 +113,7 @@ static bool panel_connected(void) {
 /* The standalone right is itself a central: feed its existing renderer the
  * same packet sent to the left instead of calling peripheral-only APIs. */
 #if defined(CONFIG_VELVET_DUAL_RIGHT) && defined(CONFIG_VELVET_DUAL_SLOT) && CONFIG_VELVET_DUAL_SLOT == 1
+__attribute__((used, noinline))
 void velvet_dashboard_receive_local(const uint8_t *packet,size_t size) {
  if(!dash_theme_packet_valid(packet,size))return;
  k_spinlock_key_t key=k_spin_lock(&lock);

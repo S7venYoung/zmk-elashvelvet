@@ -68,7 +68,9 @@ def test_build_arguments():
             assert len(selected) == 1
             paths = selected[0].split(";")
             assert paths[-1] == str(directory / (mode + ".conf"))
-            assert len(paths) == (2 if mode == "host" else 1)
+            assert len(paths) == {"left": 1, "dongle": 2, "host": 3}[mode]
+            if mode != "left":
+                assert str(directory / "display.conf") in paths
             assert all('"' not in path and "'" not in path for path in paths)
             overlay = [token.split("=", 1)[1] for token in tokens
                        if token.startswith("-DEXTRA_DTC_OVERLAY_FILE=")]

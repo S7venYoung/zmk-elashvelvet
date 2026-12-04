@@ -84,6 +84,7 @@ static void schedule_action(int requested) {
 }
 /* Physical right top row: hold column 0, add column 5 for two seconds,
  * release both. Independent of keymap/DYA and of the wireless connection. */
+__attribute__((used, noinline))
 bool velvet_dual_matrix_event(uint32_t row, uint32_t col, bool pressed) {
     if (row >= 5 || col >= 6) return false;
     if (pressed) k_work_cancel_delayable(&action_work);

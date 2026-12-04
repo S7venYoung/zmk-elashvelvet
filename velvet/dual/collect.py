@@ -24,7 +24,9 @@ def collect(mode, build, output):
         start, limit = 0x26000, LAYOUT["SLOT_A_NVS"]
     else:
         slot = int(mode == "host")
-        required += ["CONFIG_VELVET_DUAL_RIGHT=y", f"CONFIG_VELVET_DUAL_SLOT={slot}"]
+        required += ["CONFIG_VELVET_DUAL_RIGHT=y", f"CONFIG_VELVET_DUAL_SLOT={slot}",
+                     "CONFIG_LTO=y", "CONFIG_ISR_TABLES_LOCAL_DECLARATION=y",
+                     "CONFIG_LV_DRAW_SW_SUPPORT_L8=y", "CONFIG_LV_DRAW_SW_SUPPORT_I1=y"]
         start, limit = (LAYOUT[f"SLOT_{'B' if slot else 'A'}_{k}"] for k in ("START", "LIMIT"))
         if slot:
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
