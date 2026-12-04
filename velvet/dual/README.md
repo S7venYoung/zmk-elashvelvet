@@ -43,6 +43,8 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 
 右手两份镜像启用 LTO，显示保留 L8 图片、I1 单色输出和 A8 字形支持，关闭未使用的彩色输出后端及复杂几何绘制。DYA 模块和现有主题渲染保留。实际镜像大小、优化后的主题显示和双模连接仍需分别经 Actions 与实机验证。
 
+左手和右手两份镜像均关闭 Watchdog 及其异常自动重启钩子，保留扩大后的线程栈、MPU 栈保护和独立主机的 Devtool 栈用量诊断。CI 从三个目标的最终 `.config` 检查 Watchdog 确实关闭。Pad 与 Nano 接收器配置不随此修改。
+
 ## 构建
 
 从现有 `build.yml` 手动构建入口选择 `target=velvet`，调用 `.github/workflows/velvet-dual.yml`。选择 `target=pad` 时保留原 Pad 与 Nano 构建。两个入口均不在推送时自动构建。

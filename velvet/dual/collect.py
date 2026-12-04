@@ -17,6 +17,7 @@ def collect(mode, build, output):
         "CONFIG_HW_STACK_PROTECTION=y", "CONFIG_MPU_STACK_GUARD=y",
         "CONFIG_ZMK_DISPLAY=y", "CONFIG_VELVET_DASHBOARD_DISPLAY=y",
         "CONFIG_ZMK_BACKLIGHT=y", "CONFIG_ZMK_BACKLIGHT_ON_START=y",
+        "# CONFIG_ZMK_WATCHDOG is not set",
     ]
     if mode == "left":
         required += ["CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
