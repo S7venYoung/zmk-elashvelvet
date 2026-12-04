@@ -27,7 +27,7 @@ Dongle 模式下，Pad 自己插 USB 时还会显示 `Pad16 Dongle`，这是 Pad
 
 ## DYA 改键功能
 
-独立模式连接 Pad16。鼠标行为支持按键点击、光标移动和滚轮；Tap Dance、Macro 和 Combo 可通过对应的运行时模块配置。另接入 Fast Keymap、Custom Settings、设备信息、默认层、系统识别、输入流、物理布局、扫描诊断、BLE 管理、电量历史及 Watchdog。原有两层数字键位沿用。
+独立模式连接 Pad16。鼠标行为支持按键点击、光标移动和滚轮；Tap Dance、Macro 和 Combo 可通过对应的运行时模块配置。另接入 Fast Keymap、Custom Settings、设备信息、默认层、系统识别、输入流、物理布局、扫描诊断、BLE 管理及电量历史。原有两层数字键位沿用。Pad 的两个镜像均关闭 Watchdog 模块。
 
 Dongle 模式连接 Velvet46：Nano 负责执行鼠标和动态行为，Pad 负责上报键位。要在两种模式都使用新增功能，需使用包含本次改动的双镜像和配套 Nano 固件。上方灯效版下载属于先前构建。
 
