@@ -1,6 +1,8 @@
 """Exercise Velvet hooks on a disposable copy of the actual ZMK checkout."""
 from pathlib import Path
 import importlib.util
+import re
+import subprocess
 import sys
 import tempfile
 
@@ -73,9 +75,35 @@ def test_build_arguments():
             assert overlay == ([] if mode == "left" else [str(directory / (mode + ".overlay"))])
 
 
+def test_overlay_preprocessing():
+    with tempfile.TemporaryDirectory() as temporary:
+        fixture = Path(temporary)
+        (fixture / "behaviors").mkdir()
+        for name in ("runtime_macro", "runtime_tapdance"):
+            (fixture / f"behaviors/{name}.dtsi").write_text("")
+        for mode in ("dongle", "host"):
+            source = fixture / f"{mode}.dts"
+            source.write_text('#define RC(keycode) (keycode)\n'
+                              f'#include "{mode}.overlay"\n')
+            text = subprocess.check_output([
+                "cc", "-E", "-P", "-x", "assembler-with-cpp", "-nostdinc",
+                "-I", str(fixture), "-I", str(ROOT / "velvet/dual"), str(source),
+            ], text=True)
+            assert not re.search(r"\b0x[0-9a-fA-F]+[uUlL]+\b", text)
+            assert not re.search(r"\b(?:VELVET_RC|RC)\s*\(", text)
+            assert 'reg = <0xeb000 0x1000>;' in text
+            if mode == "host":
+                matrix = re.search(r"map\s*=\s*<(.*?)>;", text, re.S)[1]
+                positions = re.findall(r"\(\(\((\d+)\)\s*<<\s*8\)\s*\+\s*\((\d+)\)\)", matrix)
+                assert len(positions) == 77
+                original = (ROOT / "boards/shields/velvet/velvet_nano_dongle.overlay").read_text()
+                assert positions == re.findall(r"\bRC\((\d+),(\d+)\)", original)
+
+
 if __name__ == "__main__":
     test_pad_files_unchanged()
     test_build_arguments()
+    test_overlay_preprocessing()
     if len(sys.argv) > 1:
         test_patch_contract(Path(sys.argv[1]))
     print("Velvet integration: Pad isolation, CMake argv paths, patch anchors, host UUID and idempotence passed")

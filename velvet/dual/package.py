@@ -2,7 +2,7 @@
 from pathlib import Path
 import json,re,struct,sys,zlib
 ROOT=Path(__file__).resolve().parent
-LAYOUT={k:int(v,16) for k,v in re.findall(r'^#define VELVET_(\w+) (0x[0-9a-f]+)u$',(ROOT/'layout.h').read_text(),re.M)}
+LAYOUT={k:int(v,16) for k,v in re.findall(r'^#define VELVET_(\w+) (0x[0-9a-f]+)u?$',(ROOT/'layout.h').read_text(),re.M)}
 FAMILY=0xada52840
 
 def vector(data,base):
