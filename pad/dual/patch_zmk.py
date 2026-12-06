@@ -83,4 +83,10 @@ static uint8_t num_of_positions = ZMK_KEYMAP_LEN;
     anchor = 'static void zmk_rgb_underglow_tick(struct k_work *work) {'
     replace(rgb, anchor, '#include "pad_matrix/matrix.h"\n' + anchor, 'pad_matrix/matrix.h')
     replace(rgb, '    switch (state.current_effect) {', '    switch (state.current_effect) {\n    default: pad_matrix_tick(state.current_effect - 4); break;', 'pad_matrix_tick(')
+    import importlib.util
+    source = Path(__file__).resolve().parents[2] / 'scripts/patch_link_diagnostics.py'
+    spec = importlib.util.spec_from_file_location('link_diagnostics', source)
+    diagnostics = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(diagnostics)
+    diagnostics.peripheral(app)
 if __name__ == '__main__': patch(sys.argv[1])

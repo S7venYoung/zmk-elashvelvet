@@ -124,6 +124,7 @@ jobs:
           python3 scripts/patch_nano_scanner_advertising.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 pad/dual/prepare_nano_build.py
+          python3 scripts/patch_link_diagnostics.py central dependencies/zmk/app
       - name: Build only shared Nano receiver
         run: west zmk-build -d ./build -q
       - name: Verify receiver capacity and collect

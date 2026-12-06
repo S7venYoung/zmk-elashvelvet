@@ -26,7 +26,7 @@ BUILD_ASSERT(FIXED_PARTITION_SIZE(storage_partition) == 0x8000);
 BUILD_ASSERT(FIXED_PARTITION_OFFSET(storage_partition) ==
              (CONFIG_PAD_DUAL_IMAGE_SLOT ? PAD_SLOT_B_NVS : PAD_SLOT_A_NVS));
 static int action, last_error;
-static uint8_t response[16];
+static uint8_t response[48];
 static struct pad_chord_state chord;
 static uint32_t consumed;
 static bool pending_bl;
@@ -132,6 +132,10 @@ static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     response[2] = pad_read_mode((const void *)PAD_MODE_JOURNAL, PAD_PAGE_SIZE / 4);
     sys_put_le32((uint32_t)last_error, response + 4);
     sys_put_le32(k_uptime_get_32(), response + 8);
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
+    extern void pad_split_link_snapshot(uint8_t out[32]);
+    pad_split_link_snapshot(response + 16);
+#endif
     res->funcs.encode = encode_info; res->arg = NULL; return true;
 }
 static struct zmk_rpc_custom_subsystem_meta meta = {
