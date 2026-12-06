@@ -115,6 +115,7 @@ jobs:
           fetch-depth: 0
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: python3 pad/dual/tests/test_integration.py
+      - run: python3 scripts/test_stale_split_addresses.py
       - run: west init -l config && west update --narrow && west zephyr-export
       - name: Preserve established Nano fixes
         run: |
@@ -125,6 +126,7 @@ jobs:
           python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 pad/dual/prepare_nano_build.py
           python3 scripts/patch_link_diagnostics.py central dependencies/zmk/app
+          python3 scripts/patch_stale_split_addresses.py dependencies/zmk/app
       - name: Build only shared Nano receiver
         run: west zmk-build -d ./build -q
       - name: Verify receiver capacity and collect
