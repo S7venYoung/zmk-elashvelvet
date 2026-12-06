@@ -127,6 +127,8 @@ jobs:
           python3 pad/dual/prepare_nano_build.py
           python3 scripts/patch_link_diagnostics.py central dependencies/zmk/app
           python3 scripts/patch_stale_split_addresses.py dependencies/zmk/app
+          python3 scripts/test_split_security_gate.py dependencies/zmk/app
+          python3 scripts/patch_split_security_gate.py dependencies/zmk/app
       - name: Build only shared Nano receiver
         run: west zmk-build -d ./build -q
       - name: Verify receiver capacity and collect

@@ -1,0 +1,157 @@
+"""Run the patched upstream connection/security callbacks in a host harness."""
+from pathlib import Path
+import importlib.util
+import subprocess
+import sys
+import tempfile
+
+spec = importlib.util.spec_from_file_location(
+    "patch", Path(__file__).with_name("patch_split_security_gate.py"))
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+
+MOCKS = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <errno.h>
+#define ARG_UNUSED(x) (void)(x)
+#define LOG_DBG(...) ((void)0)
+#define LOG_ERR(...) ((void)0)
+#define LOG_WRN(...) ((void)0)
+#define K_MSEC(x) (x)
+#define BT_SECURITY_L2 2
+#define BT_CONN_TYPE_LE 1
+#define BT_GATT_DISCOVER_PRIMARY 1
+typedef int bt_security_t;
+enum bt_security_err { BT_SECURITY_ERR_SUCCESS = 0, BT_SECURITY_ERR_AUTH_FAIL = 5 };
+struct bt_conn { int security; };
+struct bt_conn_info { int unused; };
+struct k_work { int unused; };
+struct k_work_delayable { int unused; };
+struct discover_params {
+    void *uuid;
+    void (*func)(void);
+    unsigned start_handle, end_handle, type;
+};
+struct peripheral_slot {
+    struct bt_conn *conn;
+    struct { unsigned value_handle; } subscribe_params;
+    struct discover_params discover_params;
+    unsigned selected_physical_layout_handle;
+};
+static struct bt_conn peer;
+static struct peripheral_slot slot;
+static struct { int uuid; } split_service_uuid;
+static struct k_work update_peripherals_selected_layouts_work;
+static int security_result, security_calls, discovery_calls, scan_calls;
+static int retry_calls, layout_calls;
+static struct peripheral_slot *peripheral_slot_for_conn(struct bt_conn *conn) {
+    return slot.conn == conn ? &slot : NULL;
+}
+static int bt_conn_get_security(struct bt_conn *conn) { return conn->security; }
+static int bt_conn_set_security(struct bt_conn *conn, int level) {
+    assert(conn == &peer && level == BT_SECURITY_L2);
+    security_calls++;
+    return security_result;
+}
+static int start_scanning(void) { scan_calls++; return 0; }
+static void split_central_service_discovery_func(void) {}
+static int bt_gatt_discover(struct bt_conn *conn, struct discover_params *params) {
+    assert(conn == &peer && conn->security >= BT_SECURITY_L2);
+    assert(params->start_handle == 1 && params->end_handle == 0xffff);
+    discovery_calls++;
+    return 0;
+}
+static int bt_conn_get_info(struct bt_conn *conn, struct bt_conn_info *info) {
+    (void)conn; (void)info; return 0;
+}
+static void bt_conn_foreach(int type, void (*fn)(struct bt_conn *, void *), void *data) {
+    assert(type == BT_CONN_TYPE_LE);
+    fn(&peer, data);
+}
+static int k_work_submit(struct k_work *work) {
+    assert(work == &update_peripherals_selected_layouts_work);
+    layout_calls++;
+    return 0;
+}
+static int k_work_reschedule(struct k_work_delayable *work, int delay) {
+    (void)work;
+    assert(delay == 500);
+    retry_calls++;
+    return 0;
+}
+#define K_WORK_DELAYABLE_DEFINE(name, callback) \
+    static struct k_work_delayable name; \
+    static void (*name##_callback)(struct k_work *) = callback
+"""
+
+TESTS = r"""
+static void reset(void) {
+    memset(&slot, 0, sizeof(slot));
+    peer.security = 1; slot.conn = &peer;
+    security_result = security_calls = discovery_calls = scan_calls = 0;
+    retry_calls = layout_calls = 0;
+}
+int main(void) {
+    reset(); split_central_process_connection(&peer);
+    assert(security_calls == 1 && discovery_calls == 0 && scan_calls == 1);
+    peer.security = 2;
+    split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
+    assert(discovery_calls == 1 && layout_calls == 0);
+    /* Known bonds at level 2 need no new security request. */
+    reset(); peer.security = 2; split_central_process_connection(&peer);
+    assert(security_calls == 0 && discovery_calls == 1);
+    /* Failed security or an insufficient level must not discover CCCs. */
+    reset(); split_central_security_changed(&peer, 2, BT_SECURITY_ERR_AUTH_FAIL);
+    split_central_security_changed(&peer, 1, BT_SECURITY_ERR_SUCCESS);
+    assert(discovery_calls == 0 && layout_calls == 0);
+    /* Temporary resource errors retry without dropping or unpairing the link. */
+    const int transient[] = {-ENOMEM, -ENOBUFS, -EBUSY, -EAGAIN};
+    for (unsigned i = 0; i < sizeof(transient) / sizeof(transient[0]); i++) {
+        reset(); security_result = transient[i]; split_central_process_connection(&peer);
+        assert(retry_calls == 1 && discovery_calls == 0);
+        security_result = 0;
+        velvet_security_retry_work_callback(NULL);
+        assert(security_calls == 2 && slot.conn == &peer);
+    }
+    /* An authentication policy error must not become an endless retry loop. */
+    reset(); security_result = -EINVAL; split_central_process_connection(&peer);
+    assert(retry_calls == 0 && discovery_calls == 0);
+    /* A stale delayed callback must ignore a released/reused slot. */
+    reset(); slot.conn = NULL; velvet_security_retry_work_callback(NULL);
+    split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
+    assert(security_calls == 0 && discovery_calls == 0);
+    /* Retain existing layout updates on later security callbacks. */
+    reset(); peer.security = 2; slot.subscribe_params.value_handle = 9;
+    slot.selected_physical_layout_handle = 10;
+    split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
+    assert(discovery_calls == 0 && layout_calls == 1);
+    return 0;
+}
+"""
+
+with tempfile.TemporaryDirectory() as directory:
+    app = Path(directory)
+    central = app / "src/split/bluetooth/central.c"
+    central.parent.mkdir(parents=True)
+    central.write_text((Path(sys.argv[1]) / "src/split/bluetooth/central.c").read_text())
+    module.patch(app)
+    patched = central.read_text()
+    module.patch(app)
+    assert central.read_text() == patched, "Patch is not idempotent"
+    functions = []
+    for name in ["static void split_central_process_connection(struct bt_conn *conn) {",
+                 "static void split_central_security_changed("]:
+        start = patched.index(name)
+        functions.append(patched[start:module.function_end(patched, start)])
+    source = MOCKS + module.RETRY + "\n".join(functions) + TESTS
+    test = app / "test.c"
+    test.write_text(source)
+    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    str(test), "-o", str(app / "test")], check=True)
+    subprocess.run([str(app / "test")], check=True)
+print("Split security: encryption before discovery, callback resume without layout "
+      "handle, transient retries, stale callback and existing bond protection passed")
