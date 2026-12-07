@@ -54,6 +54,8 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
  extern void velvet_split_link_snapshot(uint8_t out[64]);
  velvet_split_link_snapshot(debug_response+52);
+ extern void velvet_security_snapshot(uint8_t out[8]);
+ velvet_security_snapshot(debug_response+116);
 #endif
  res->funcs.encode=encode_debug;res->arg=NULL;return true;
 }

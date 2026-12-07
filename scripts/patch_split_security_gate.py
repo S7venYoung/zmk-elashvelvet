@@ -4,6 +4,15 @@ import sys
 
 RETRY = r"""
 /* VELVET_SPLIT_SECURITY_GATE: retry only transient security request failures. */
+static atomic_t velvet_security_request_result, velvet_security_request_count;
+static atomic_t velvet_security_event;
+void velvet_security_snapshot(uint8_t out[8]) {
+    sys_put_le32((uint32_t)atomic_get(&velvet_security_request_result), out);
+    sys_put_le16((uint16_t)atomic_get(&velvet_security_request_count), out + 4);
+    unsigned event = atomic_get(&velvet_security_event);
+    out[6] = event & 0xff;
+    out[7] = event >> 8;
+}
 static void split_central_process_connection(struct bt_conn *conn);
 static void velvet_security_retry_conn(struct bt_conn *conn, void *data) {
     ARG_UNUSED(data);
@@ -22,6 +31,8 @@ GATE = r"""
      * The security callback resumes this function once level 2 is reached. */
     if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
         int sec_err = bt_conn_set_security(conn, BT_SECURITY_L2);
+        atomic_set(&velvet_security_request_result, sec_err);
+        atomic_inc(&velvet_security_request_count);
         if (sec_err && sec_err != -EALREADY) {
             LOG_WRN("Split encryption request failed (%d)", sec_err);
             if (sec_err == -ENOMEM || sec_err == -ENOBUFS ||
@@ -38,7 +49,9 @@ GATE = r"""
 CALLBACK = r"""static void split_central_security_changed(struct bt_conn *conn, bt_security_t level,
                                            enum bt_security_err err) {
     struct peripheral_slot *slot = peripheral_slot_for_conn(conn);
-    if (!slot || err || level < BT_SECURITY_L2) return;
+    if (!slot) return;
+    atomic_set(&velvet_security_event, ((unsigned)level << 8) | (unsigned)err);
+    if (err || level < BT_SECURITY_L2) return;
 
     /* VELVET_SECURITY_RESUME: discovery has not run yet, so the selected-layout
      * handle is normally zero here. Do not use it as a readiness prerequisite. */

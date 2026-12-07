@@ -25,6 +25,16 @@ MOCKS = r"""
 #define BT_SECURITY_L2 2
 #define BT_CONN_TYPE_LE 1
 #define BT_GATT_DISCOVER_PRIMARY 1
+typedef int atomic_t;
+static int atomic_get(const atomic_t *v) { return *v; }
+static void atomic_set(atomic_t *v, int n) { *v = n; }
+static void atomic_inc(atomic_t *v) { (*v)++; }
+static void sys_put_le16(uint16_t n, uint8_t *p) {
+    p[0] = n; p[1] = n >> 8;
+}
+static void sys_put_le32(uint32_t n, uint8_t *p) {
+    for (unsigned i = 0; i < 4; i++) p[i] = n >> (8 * i);
+}
 typedef int bt_security_t;
 enum bt_security_err { BT_SECURITY_ERR_SUCCESS = 0, BT_SECURITY_ERR_AUTH_FAIL = 5 };
 struct bt_conn { int security; };
@@ -94,13 +104,19 @@ static void reset(void) {
     peer.security = 1; slot.conn = &peer;
     security_result = security_calls = discovery_calls = scan_calls = 0;
     retry_calls = layout_calls = 0;
+    velvet_security_request_result = velvet_security_request_count = 0;
+    velvet_security_event = 0;
 }
 int main(void) {
     reset(); split_central_process_connection(&peer);
     assert(security_calls == 1 && discovery_calls == 0 && scan_calls == 1);
+    uint8_t debug[8]; velvet_security_snapshot(debug);
+    assert(debug[0] == 0 && debug[4] == 1 && debug[7] == 0);
     peer.security = 2;
     split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
     assert(discovery_calls == 1 && layout_calls == 0);
+    velvet_security_snapshot(debug);
+    assert(debug[6] == 0 && debug[7] == 2);
     /* Known bonds at level 2 need no new security request. */
     reset(); peer.security = 2; split_central_process_connection(&peer);
     assert(security_calls == 0 && discovery_calls == 1);
@@ -113,6 +129,10 @@ int main(void) {
     for (unsigned i = 0; i < sizeof(transient) / sizeof(transient[0]); i++) {
         reset(); security_result = transient[i]; split_central_process_connection(&peer);
         assert(retry_calls == 1 && discovery_calls == 0);
+        velvet_security_snapshot(debug);
+        uint32_t error = (uint32_t)debug[0] | (uint32_t)debug[1] << 8 |
+                         (uint32_t)debug[2] << 16 | (uint32_t)debug[3] << 24;
+        assert((int32_t)error == transient[i] && debug[4] == 1);
         security_result = 0;
         velvet_security_retry_work_callback(NULL);
         assert(security_calls == 2 && slot.conn == &peer);
