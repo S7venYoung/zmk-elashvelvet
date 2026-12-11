@@ -14,5 +14,24 @@ def patch(file):
         s = s.replace(old, new)
     p.write_text(s)
 
+def portrait(theme_file, rotation_file):
+    theme = Path(theme_file)
+    source = theme.read_text()
+    marker = 'lv_obj_t *zmk_display_status_screen(void) {'
+    if source.count(marker) != 1:
+        raise RuntimeError('Pinned WALL-E screen entry point changed')
+    layout = Path(__file__).with_name('walle_portrait.c.inc').read_text()
+    source = source[:source.index(marker)] + layout
+    source = source.replace('box(s, x, 155, 122, 48, PAPER, 12)',
+                            'box(s, 32, 164 + source * 54, 176, 48, PAPER, 12)')
+    theme.write_text(source)
+    rotation = Path(rotation_file)
+    source = rotation.read_text()
+    source = source.replace('DISPLAY_ORIENTATION_ROTATED_270', 'DISPLAY_ORIENTATION_NORMAL')
+    source = source.replace('DISPLAY_ORIENTATION_ROTATED_90', 'DISPLAY_ORIENTATION_ROTATED_180')
+    rotation.write_text(source)
+
 if __name__ == '__main__':
     patch(sys.argv[1])
+    if len(sys.argv) > 2:
+        portrait(sys.argv[1], sys.argv[2])

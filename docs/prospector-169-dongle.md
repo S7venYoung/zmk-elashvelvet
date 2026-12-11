@@ -19,6 +19,16 @@ Touch and APDS9960 nodes are disabled; brightness is fixed at 60 percent. There 
 
 After flashing, verify image position, colors, brightness, DYA connectivity and both-half input. Build and generated-device-tree checks do not prove physical operation. Only this receiver is built; reuse matching Velvet peripheral firmware.
 
+## Portrait WALL-E layout
+
+The display now rotates clockwise 90 degrees from the previous landscape view,
+using a 240x280 portrait canvas with the wider physical bezel at the bottom.
+The screen uses a black background, yellow robot-eye header, centered layer name,
+WPM strip and stacked left/right battery cards. The previous left-edge black
+compensation proposal is superseded by this portrait layout. Panel RAM offsets
+remain 0/20; physical orientation and corner clearance require a device check.
+This change has not triggered a firmware build.
+
 ## Wiring correction
 
 LCD DC is connected to D0 and RES to D1. The panel has no IRQ pin; D0 carries command/data selection, not touch interrupts. The first build inherited DC=D7 and RES=D3 and does not match this wiring. This revision overrides the MIPI DBI control GPIOs to D0/D1 while preserving CS=D9, SCK=D8, MOSI=D10 and BLK=D6. Touch remains disabled. Do not reuse the earlier UF2 for this wiring.
