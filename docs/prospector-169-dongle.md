@@ -2,6 +2,13 @@
 
 ## Current nice!nano v2 wiring
 
+Correction: this PCB requires the author's `eyelash_nano` board, pinned to
+zmk-board-eyelash 5603ac98d6f65550efc4045194fccf8a289f8c54 from v4.0.
+Its REG0/VDDH and external-power definitions replace the standard nice!nano
+board definition. BLK P0.23 uses inverted PWM, matching ZMK-DONGLE-LCD.
+I2C0 is disabled entirely because there is no touch or ambient-light sensor.
+These settings supersede the standard nice!nano and active-high notes below.
+
 The current portrait target uses `nice_nano//zmk` (nice!nano v2 nRF52840),
 not XIAO. SCL=P0.19, SDA/MOSI=P0.07, DC=P0.14, RES=P0.03,
 CS=P0.17 and BLK=P0.23. Backlight is active high. This supersedes the

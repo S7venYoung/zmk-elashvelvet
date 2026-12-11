@@ -24,8 +24,12 @@ for key, connector_pin, gpio_pin, active_low in [('dc-gpios',14,14,False), ('res
     controller, pin, flags = match[1], int(match[2],0), int(match[3],0)
     assert (controller == 'xiao_d' and pin == connector_pin) or (controller == 'gpio0' and pin == gpio_pin), key
     assert bool(flags & 1) == active_low, key
-assert 'CONFIG_BOARD_NICE_NANO' in config, 'nice!nano board required'
+assert 'CONFIG_BOARD_EYELASH_NANO=y' in config, 'eyelash_nano board required'
+bus = re.search(r'i2c0: i2c@[^\s{]+\s*\{([^{}]*)', text, re.S)
+assert bus and 'status = "disabled"' in bus[1], 'i2c0 must be disabled'
+pwm = re.search(r'pwm1_default: [^\s{]+\s*\{\s*group1\s*\{([^{}]*)', text, re.S)
+assert pwm and 'nordic,invert' in pwm[1], 'backlight PWM must be inverted'
 for function, pin in [(4,19), (5,7), (22,23)]:
     value = (function << 24) | pin
     assert re.search(r'0x0*' + format(value, 'x') + r'\b', text), (function, pin)
-print('nice!nano receiver geometry and user GPIO mapping: PASS')
+print('eyelash_nano receiver geometry, user GPIO mapping, inverted backlight and disabled I2C: PASS')

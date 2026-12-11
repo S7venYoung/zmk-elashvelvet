@@ -15,6 +15,9 @@ manifest:
     - name: s7venyoung
       url-base: https://github.com/S7venYoung
   projects:
+    - name: zmk-board-eyelash
+      remote: a741725193
+      revision: 5603ac98d6f65550efc4045194fccf8a289f8c54
     - name: zmk-west-commands
       remote: cormoran
       revision: v1.0.0

@@ -2,3 +2,4 @@
 
 &st7789 { mipi-max-frequency = <20000000>; };
 &touch_sensor { status = "disabled"; };
+&i2c0 { status = "disabled"; };
