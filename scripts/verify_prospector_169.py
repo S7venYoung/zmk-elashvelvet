@@ -27,7 +27,7 @@ for key, connector_pin, gpio_pin, active_low in [('dc-gpios',14,14,False), ('res
 assert 'CONFIG_BOARD_EYELASH_NANO=y' in config, 'eyelash_nano board required'
 bus = re.search(r'i2c0: i2c@[^\s{]+\s*\{([^{}]*)', text, re.S)
 assert bus and 'status = "disabled"' in bus[1], 'i2c0 must be disabled'
-pwm = re.search(r'pwm1_default: [^\s{]+\s*\{\s*group1\s*\{([^{}]*)', text, re.S)
+pwm = re.search(r'pwm1_default:\s*[^\s{]+\s*\{[^{}]*group1\s*\{([^{}]*)', text, re.S)
 assert pwm and 'nordic,invert' in pwm[1], 'backlight PWM must be inverted'
 for function, pin in [(4,19), (5,7), (22,23)]:
     value = (function << 24) | pin
