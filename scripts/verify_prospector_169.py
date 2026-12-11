@@ -18,10 +18,14 @@ for name in ('cst816s@15', 'apds9960@39'):
     match = re.search(re.escape(name) + r'\s*\{([^{}]*)\}', text, re.S)
     assert (match is None and name == "apds9960@39") or (match and 'status = "disabled"' in match[1]), name
 # zephyr.dts may retain the XIAO connector specifier or show mapped GPIO pins.
-for key, connector_pin, gpio_pin, active_low in [('dc-gpios',0,2,False), ('reset-gpios',1,28,True)]:
+for key, connector_pin, gpio_pin, active_low in [('dc-gpios',14,14,False), ('reset-gpios',3,3,True), ('cs-gpios',17,17,True)]:
     match = re.search(re.escape(key) + r'\s*=\s*<\s*&([a-zA-Z0-9_]+)\s+(0x[0-9a-fA-F]+|[0-9]+)\s+(0x[0-9a-fA-F]+|[0-9]+)\s*>', text)
     assert match, key
     controller, pin, flags = match[1], int(match[2],0), int(match[3],0)
     assert (controller == 'xiao_d' and pin == connector_pin) or (controller == 'gpio0' and pin == gpio_pin), key
     assert bool(flags & 1) == active_low, key
-print('1.69-inch receiver role, geometry, DC=D0/RES=D1 and absent touch: PASS')
+assert 'CONFIG_BOARD_NICE_NANO' in config, 'nice!nano board required'
+for function, pin in [(4,19), (5,7), (22,23)]:
+    value = (function << 24) | pin
+    assert re.search(r'0x0*' + format(value, 'x') + r'\b', text), (function, pin)
+print('nice!nano receiver geometry and user GPIO mapping: PASS')

@@ -30,6 +30,8 @@ def portrait(theme_file, rotation_file):
     source = source.replace('DISPLAY_ORIENTATION_ROTATED_270', 'DISPLAY_ORIENTATION_NORMAL')
     source = source.replace('DISPLAY_ORIENTATION_ROTATED_90', 'DISPLAY_ORIENTATION_ROTATED_180')
     rotation.write_text(source)
+    adapter = rotation.parent.parent / 'prospector_adapter.overlay'
+    adapter.write_text(adapter.read_text().replace('&xiao_d', '&gpio0'))
 
 if __name__ == '__main__':
     patch(sys.argv[1])

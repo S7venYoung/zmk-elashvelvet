@@ -1,5 +1,13 @@
 # 1.69-inch no-touch Prospector Dongle
 
+## Current nice!nano v2 wiring
+
+The current portrait target uses `nice_nano//zmk` (nice!nano v2 nRF52840),
+not XIAO. SCL=P0.19, SDA/MOSI=P0.07, DC=P0.14, RES=P0.03,
+CS=P0.17 and BLK=P0.23. Backlight is active high. This supersedes the
+historical XIAO wiring below. The portrait layout and rounded-corner margins
+are retained. Only the receiver is built.
+
 Base: codex/zmk04-dya-Prospector-dongle. This is a USB keyboard split central, not the standalone BLE Scanner. Builds only velvet_prospector_dongle_169.uf2 for XIAO nRF52840; no keyboard-half or reset images are built. Keep the existing Velvet keymap and WALL-E theme.
 
 Photo identifies the actual panel as ST7789V3 240x280; the earlier Waveshare product link says ST7789V2, so physical color/offset/backlight validation remains necessary. Reuse the ST7789 driver and existing portrait-native geometry (240x280, offsets 0/20); the renderer retains its landscape rotation. SPI is limited to 20 MHz. This is an initial hardware profile, not a claim that V2/V3 analog initialization is identical.
