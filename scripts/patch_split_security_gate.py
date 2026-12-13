@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 RETRY = r"""
-/* VELVET_SPLIT_SECURITY_GATE: retry only transient security request failures. */
+/* VELVET_SPLIT_SECURITY_GATE: bounded L2 retries per live split connection. */
 static atomic_t velvet_security_request_result, velvet_security_request_count;
 static atomic_t velvet_security_event;
 void velvet_security_snapshot(uint8_t out[8]) {
@@ -13,33 +13,40 @@ void velvet_security_snapshot(uint8_t out[8]) {
     out[6] = event & 0xff;
     out[7] = event >> 8;
 }
-static void split_central_process_connection(struct bt_conn *conn);
+static void velvet_request_l2(struct bt_conn *conn, struct peripheral_slot *slot);
 static void velvet_security_retry_conn(struct bt_conn *conn, void *data) {
     ARG_UNUSED(data);
-    if (peripheral_slot_for_conn(conn) && bt_conn_get_security(conn) < BT_SECURITY_L2)
-        split_central_process_connection(conn);
+    struct peripheral_slot *slot = peripheral_slot_for_conn(conn);
+    if (slot && slot->state == PERIPHERAL_SLOT_STATE_CONNECTED &&
+        atomic_get(&slot->velvet_attempts) > 0 && bt_conn_get_security(conn) < BT_SECURITY_L2)
+        velvet_request_l2(conn, slot);
 }
 static void velvet_security_retry(struct k_work *work) {
     ARG_UNUSED(work);
     bt_conn_foreach(BT_CONN_TYPE_LE, velvet_security_retry_conn, NULL);
 }
 K_WORK_DELAYABLE_DEFINE(velvet_security_retry_work, velvet_security_retry);
+/* A successful return only starts SMP. Check again even if no callback arrives.
+ * Share one timer across all peers, without postponing an earlier check. */
+static void velvet_request_l2(struct bt_conn *conn, struct peripheral_slot *slot) {
+    int n = atomic_get(&slot->velvet_attempts);
+    if (n >= 5 || !atomic_cas(&slot->velvet_attempts, n, n + 1)) return;
+    if (slot->conn != conn || bt_conn_get_security(conn) >= BT_SECURITY_L2) return;
+    int err = bt_conn_set_security(conn, BT_SECURITY_L2);
+    atomic_set(&velvet_security_request_result, err);
+    atomic_inc(&velvet_security_request_count);
+    if (err && err != -EALREADY && err != -ENOMEM && err != -ENOBUFS &&
+        err != -EBUSY && err != -EAGAIN) {
+        atomic_set(&slot->velvet_attempts, 5);
+        return;
+    }
+    if (n < 4) k_work_schedule(&velvet_security_retry_work, K_SECONDS(3));
+}
 """
 
 GATE = r"""
-    /* Start pairing/encryption explicitly before discovering encrypted CCCs.
-     * The security callback resumes this function once level 2 is reached. */
     if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
-        int sec_err = bt_conn_set_security(conn, BT_SECURITY_L2);
-        atomic_set(&velvet_security_request_result, sec_err);
-        atomic_inc(&velvet_security_request_count);
-        if (sec_err && sec_err != -EALREADY) {
-            LOG_WRN("Split encryption request failed (%d)", sec_err);
-            if (sec_err == -ENOMEM || sec_err == -ENOBUFS ||
-                sec_err == -EBUSY || sec_err == -EAGAIN) {
-                k_work_reschedule(&velvet_security_retry_work, K_MSEC(500));
-            }
-        }
+        velvet_request_l2(conn, slot);
         /* Other halves can connect while this peer is pairing. */
         start_scanning();
         return;
@@ -53,6 +60,7 @@ CALLBACK = r"""static void split_central_security_changed(struct bt_conn *conn, 
     atomic_set(&velvet_security_event, ((unsigned)level << 8) | (unsigned)err);
     if (err || level < BT_SECURITY_L2) return;
 
+    atomic_set(&slot->velvet_attempts, 0);
     /* VELVET_SECURITY_RESUME: discovery has not run yet, so the selected-layout
      * handle is normally zero here. Do not use it as a readiness prerequisite. */
     split_central_process_connection(conn);
@@ -82,6 +90,14 @@ def patch(app):
         if "VELVET_SECURITY_RESUME" not in text:
             raise ValueError("Incomplete security patch")
         return
+    for marker, extra in [
+        ("struct peripheral_slot {", "\n    atomic_t velvet_attempts;"),
+        ("peripherals[idx].state = PERIPHERAL_SLOT_STATE_CONNECTED;",
+         "\n    atomic_set(&peripherals[idx].velvet_attempts, 0);"),
+    ]:
+        if text.count(marker) != 1:
+            raise ValueError(f"Unexpected split slot definition: {marker}")
+        text = text.replace(marker, marker + extra)
     anchor = "static void split_central_process_connection(struct bt_conn *conn) {"
     if text.count(anchor) != 1:
         raise ValueError("Unexpected connection processing function")

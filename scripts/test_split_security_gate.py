@@ -21,13 +21,18 @@ MOCKS = r"""
 #define LOG_DBG(...) ((void)0)
 #define LOG_ERR(...) ((void)0)
 #define LOG_WRN(...) ((void)0)
-#define K_MSEC(x) (x)
+#define K_SECONDS(x) ((x)*1000)
+#define PERIPHERAL_SLOT_STATE_CONNECTED 2
 #define BT_SECURITY_L2 2
 #define BT_CONN_TYPE_LE 1
 #define BT_GATT_DISCOVER_PRIMARY 1
 typedef int atomic_t;
 static int atomic_get(const atomic_t *v) { return *v; }
 static void atomic_set(atomic_t *v, int n) { *v = n; }
+static bool atomic_cas(atomic_t *v, int old, int n) {
+    if (*v != old) return false;
+    *v = n; return true;
+}
 static void atomic_inc(atomic_t *v) { (*v)++; }
 static void sys_put_le16(uint16_t n, uint8_t *p) {
     p[0] = n; p[1] = n >> 8;
@@ -47,23 +52,29 @@ struct discover_params {
     unsigned start_handle, end_handle, type;
 };
 struct peripheral_slot {
+    int state; atomic_t velvet_attempts;
     struct bt_conn *conn;
     struct { unsigned value_handle; } subscribe_params;
     struct discover_params discover_params;
     unsigned selected_physical_layout_handle;
 };
 static struct bt_conn peer;
-static struct peripheral_slot slot;
+static struct peripheral_slot slot, others[2];
+static struct bt_conn extra[2];
+static int extra_calls[2];
 static struct { int uuid; } split_service_uuid;
 static struct k_work update_peripherals_selected_layouts_work;
 static int security_result, security_calls, discovery_calls, scan_calls;
 static int retry_calls, layout_calls;
 static struct peripheral_slot *peripheral_slot_for_conn(struct bt_conn *conn) {
+    for (int i=0; i<2; i++) if (others[i].conn == conn) return &others[i];
     return slot.conn == conn ? &slot : NULL;
 }
 static int bt_conn_get_security(struct bt_conn *conn) { return conn->security; }
 static int bt_conn_set_security(struct bt_conn *conn, int level) {
-    assert(conn == &peer && level == BT_SECURITY_L2);
+    assert(level == BT_SECURITY_L2);
+    for (int i=0; i<2; i++) if (conn == &extra[i]) { extra_calls[i]++; return 0; }
+    assert(conn == &peer);
     security_calls++;
     return security_result;
 }
@@ -81,15 +92,16 @@ static int bt_conn_get_info(struct bt_conn *conn, struct bt_conn_info *info) {
 static void bt_conn_foreach(int type, void (*fn)(struct bt_conn *, void *), void *data) {
     assert(type == BT_CONN_TYPE_LE);
     fn(&peer, data);
+    for (int i=0; i<2; i++) if (others[i].conn) fn(others[i].conn, data);
 }
 static int k_work_submit(struct k_work *work) {
     assert(work == &update_peripherals_selected_layouts_work);
     layout_calls++;
     return 0;
 }
-static int k_work_reschedule(struct k_work_delayable *work, int delay) {
+static int k_work_schedule(struct k_work_delayable *work, int delay) {
     (void)work;
-    assert(delay == 500);
+    assert(delay == 3000);
     retry_calls++;
     return 0;
 }
@@ -101,7 +113,7 @@ static int k_work_reschedule(struct k_work_delayable *work, int delay) {
 TESTS = r"""
 static void reset(void) {
     memset(&slot, 0, sizeof(slot));
-    peer.security = 1; slot.conn = &peer;
+    slot.state = PERIPHERAL_SLOT_STATE_CONNECTED; peer.security = 1; slot.conn = &peer;
     security_result = security_calls = discovery_calls = scan_calls = 0;
     retry_calls = layout_calls = 0;
     velvet_security_request_result = velvet_security_request_count = 0;
@@ -117,6 +129,22 @@ int main(void) {
     assert(discovery_calls == 1 && layout_calls == 0);
     velvet_security_snapshot(debug);
     assert(debug[6] == 0 && debug[7] == 2);
+    velvet_security_retry_work_callback(NULL);
+    assert(security_calls == 1 && discovery_calls == 1);
+    /* Missing callbacks, in-progress SMP and asynchronous failure are bounded. */
+    reset(); split_central_process_connection(&peer);
+    velvet_security_retry_work_callback(NULL);
+    assert(security_calls == 2);
+    split_central_security_changed(&peer, 1, BT_SECURITY_ERR_AUTH_FAIL);
+    security_result = -EALREADY;
+    for (int i=0; i<10; i++) velvet_security_retry_work_callback(NULL);
+    assert(security_calls == 5 && retry_calls == 4 && discovery_calls == 0);
+    peer.security = 2;
+    split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
+    assert(discovery_calls == 1);
+    reset(); split_central_process_connection(&peer);
+    slot.state = 1; velvet_security_retry_work_callback(NULL);
+    assert(security_calls == 1);
     /* Known bonds at level 2 need no new security request. */
     reset(); peer.security = 2; split_central_process_connection(&peer);
     assert(security_calls == 0 && discovery_calls == 1);
@@ -149,6 +177,15 @@ int main(void) {
     slot.selected_physical_layout_handle = 10;
     split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
     assert(discovery_calls == 0 && layout_calls == 1);
+    /* A healthy peer and an exhausted peer must not block a third peer. */
+    reset(); split_central_process_connection(&peer);
+    for (int i=0; i<2; i++) {
+        others[i] = slot; others[i].conn = &extra[i];
+        extra[i].security = i + 1;
+    }
+    slot.velvet_attempts = 5;
+    velvet_security_retry_work_callback(NULL);
+    assert(security_calls == 1 && extra_calls[0] == 1 && extra_calls[1] == 0);
     return 0;
 }
 """
