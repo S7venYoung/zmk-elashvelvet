@@ -149,7 +149,21 @@ static void refresh(lv_timer_t *timer){
   else {memmove(view.history,view.history+1,11);view.history[11]=view.data[3];}
  }
 
- if(!known)memset(packed,0xff,sizeof(packed));
+ if(!known){
+  memset(packed,0xff,sizeof(packed));
+  panel_header(packed,view.keyboard);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+  extern uint8_t velvet_left_identity(void);
+  const char *target=velvet_left_identity()?"RIGHT":"NANO";
+#elif IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+  const char *target="HOST";
+#else
+  const char *target="NANO";
+#endif
+  text(packed,50,23,target,2);
+  text(packed,44,48,view.keyboard.connected?"WAIT SYNC":"WAIT LINK",1);
+  panel_invert(packed);
+ }
  else if(selected==0){struct cat_status c={.connected=view.keyboard.connected,
  .battery_valid=view.keyboard.battery_valid,.battery=b,.layer_valid=view.keyboard.layer_valid,.layer=view.keyboard.layer};cat_render(packed,c);}
  else if(IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT))codex_render(packed,&view);else system_render(packed,&view);

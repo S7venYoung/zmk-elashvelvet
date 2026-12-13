@@ -35,3 +35,7 @@ endif()
 if(CONFIG_VELVET_DUAL_LEFT)
   target_sources(app PRIVATE velvet/dual/src/link.c)
 endif()
+
+if(CONFIG_VELVET_DUAL_LEFT OR (CONFIG_VELVET_DUAL_RIGHT AND CONFIG_VELVET_DUAL_SLOT EQUAL 0))
+  target_sources(app PRIVATE velvet/dual/src/peripheral_security.c)
+endif()
