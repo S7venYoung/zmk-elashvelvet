@@ -23,8 +23,8 @@ def central(app):
 #include <zephyr/sys/atomic.h>
 static atomic_t link_scan_error, link_scan_attempts, link_connect_error;
 
-extern uint8_t velvet_smp_status(struct bt_conn *conn, bool reset);
-struct velvet_snapshot { uint8_t *out; uint8_t *trace; };
+extern uint32_t velvet_smp_status(struct bt_conn *conn, bool reset);
+struct velvet_snapshot { uint8_t *out; uint8_t *trace; uint8_t *detail; };
 static void link_snapshot_conn(struct bt_conn *conn, void *data) {
     struct velvet_snapshot *snapshot = data;
     uint8_t *out = snapshot->out;
@@ -39,13 +39,15 @@ static void link_snapshot_conn(struct bt_conn *conn, void *data) {
         memcpy(slot + 8, peer->a.val, 6);
         slot[14] = info.id;
         slot[15] = peer->type;
-        snapshot->trace[i] = velvet_smp_status(conn, false);
+        uint32_t trace = velvet_smp_status(conn, false);
+        snapshot->trace[i] = trace & 0xff;
+        if (snapshot->detail) sys_put_le32(trace, snapshot->detail + 4 * i);
     }
 }
 
-void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3]) {
+void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3], uint8_t *detail) {
     memset(out, 0, 64);
-    struct velvet_snapshot snapshot = {out, trace};
+    struct velvet_snapshot snapshot = {out, trace, detail};
     out[0] = 1;
     out[1] = is_enabled;
     out[2] = is_scanning;

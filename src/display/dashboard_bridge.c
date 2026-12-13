@@ -38,7 +38,9 @@ static bool encode_debug(pb_ostream_t *stream,const pb_field_t *field,void *cons
         pb_encode_tag(stream,PB_WT_STRING,1)&&pb_encode_string(stream,debug_response,sizeof(debug_response));
 }
 static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
- if(req->payload.size!=2||req->payload.bytes[0]!=8||req->payload.bytes[1]!=1)return false;
+ if(req->payload.size!=2||req->payload.bytes[0]!=8)return false;
+ bool detail=req->payload.bytes[1]==2 && IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE);
+ if(!detail && req->payload.bytes[1]!=1)return false;
  uint32_t now=k_uptime_get_32();
  k_spinlock_key_t key=k_spin_lock(&debug_lock);
  memset(debug_response,0,sizeof(debug_response));
@@ -52,10 +54,12 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  dash_debug_put32(debug_response+44,now);
  k_spin_unlock(&debug_lock,key);
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
- extern void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3]);
+ extern void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3],uint8_t *detail);
  /* Reserved bytes 48..50 hold per-slot SMP codes, byte 51 their format. */
- velvet_split_link_snapshot(debug_response+52,debug_response+48);
- debug_response[51]=1;
+ /* 08 02 only: replace the left ACK with three little-endian trace words. */
+ if(detail) memset(debug_response+12,0,12);
+ velvet_split_link_snapshot(debug_response+52,debug_response+48,detail?debug_response+12:NULL);
+ debug_response[51]=detail?2:1;
  extern void velvet_security_snapshot(uint8_t out[8]);
  velvet_security_snapshot(debug_response+116);
 #endif
