@@ -5,14 +5,14 @@ on:
       target:
         description: Firmware family
         type: choice
-        options: [pad, velvet]
+        options: [pad, velvet, nano]
         default: pad
 permissions:
   contents: read
   actions: read
 jobs:
   pad:
-    if: inputs.target != 'velvet'
+    if: inputs.target == 'pad'
     runs-on: ubuntu-latest
     container: zmkfirmware/zmk-build-arm:stable
     strategy:
@@ -62,7 +62,7 @@ jobs:
           path: internal/
           if-no-files-found: error
   selector:
-    if: inputs.target != 'velvet'
+    if: inputs.target == 'pad'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -79,7 +79,7 @@ jobs:
           name: internal-pad-selector-DO-NOT-FLASH
           path: internal/
   package:
-    if: inputs.target != 'velvet'
+    if: inputs.target == 'pad'
     needs: [pad, selector]
     runs-on: ubuntu-latest
     steps:
@@ -125,6 +125,7 @@ jobs:
           python3 scripts/patch_nano_scanner_advertising.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 pad/dual/prepare_nano_build.py
+          python3 scripts/patch_nano_smp_trace.py dependencies/zephyr
           python3 scripts/patch_link_diagnostics.py central dependencies/zmk/app
           python3 scripts/patch_stale_split_addresses.py dependencies/zmk/app
           python3 scripts/test_split_security_gate.py dependencies/zmk/app
@@ -136,7 +137,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           cfg=Path('build/velvet_nano_dongle/zephyr/.config').read_text()
-          for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
+          for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8','CONFIG_BT_CONN_TX_MAX=32','CONFIG_BT_L2CAP_TX_BUF_COUNT=6','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
               assert required+'\n' in cfg,required
           PY
           mkdir -p firmware

@@ -121,12 +121,12 @@ static void reset(void) {
 }
 int main(void) {
     reset(); split_central_process_connection(&peer);
-    assert(security_calls == 1 && discovery_calls == 0 && scan_calls == 1);
+    assert(security_calls == 1 && discovery_calls == 0 && scan_calls == 0);
     uint8_t debug[8]; velvet_security_snapshot(debug);
     assert(debug[0] == 0 && debug[4] == 1 && debug[7] == 0);
     peer.security = 2;
     split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);
-    assert(discovery_calls == 1 && layout_calls == 0);
+    assert(discovery_calls == 1 && layout_calls == 0 && scan_calls == 1);
     velvet_security_snapshot(debug);
     assert(debug[6] == 0 && debug[7] == 2);
     velvet_security_retry_work_callback(NULL);
@@ -134,7 +134,7 @@ int main(void) {
     /* Missing callbacks, in-progress SMP and asynchronous failure are bounded. */
     reset(); split_central_process_connection(&peer);
     velvet_security_retry_work_callback(NULL);
-    assert(security_calls == 2);
+    assert(security_calls == 2 && scan_calls == 1);
     split_central_security_changed(&peer, 1, BT_SECURITY_ERR_AUTH_FAIL);
     security_result = -EALREADY;
     for (int i=0; i<10; i++) velvet_security_retry_work_callback(NULL);
@@ -167,7 +167,7 @@ int main(void) {
     }
     /* An authentication policy error must not become an endless retry loop. */
     reset(); security_result = -EINVAL; split_central_process_connection(&peer);
-    assert(retry_calls == 0 && discovery_calls == 0);
+    assert(retry_calls == 0 && discovery_calls == 0 && scan_calls == 1);
     /* A stale delayed callback must ignore a released/reused slot. */
     reset(); slot.conn = NULL; velvet_security_retry_work_callback(NULL);
     split_central_security_changed(&peer, 2, BT_SECURITY_ERR_SUCCESS);

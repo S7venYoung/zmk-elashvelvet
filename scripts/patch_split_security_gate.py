@@ -24,6 +24,8 @@ static void velvet_security_retry_conn(struct bt_conn *conn, void *data) {
 static void velvet_security_retry(struct k_work *work) {
     ARG_UNUSED(work);
     bt_conn_foreach(BT_CONN_TYPE_LE, velvet_security_retry_conn, NULL);
+    /* A silent peer must never keep the other halves out indefinitely. */
+    start_scanning();
 }
 K_WORK_DELAYABLE_DEFINE(velvet_security_retry_work, velvet_security_retry);
 /* A successful return only starts SMP. Check again even if no callback arrives.
@@ -47,8 +49,9 @@ static void velvet_request_l2(struct bt_conn *conn, struct peripheral_slot *slot
 GATE = r"""
     if (bt_conn_get_security(conn) < BT_SECURITY_L2) {
         velvet_request_l2(conn, slot);
-        /* Other halves can connect while this peer is pairing. */
-        start_scanning();
+        /* Resume on L2 or the shared retry timer. A permanent synchronous
+         * error has no pending timer, so release scanning immediately. */
+        if (atomic_get(&slot->velvet_attempts) >= 5) start_scanning();
         return;
     }
 """

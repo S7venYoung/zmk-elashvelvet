@@ -52,8 +52,10 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  dash_debug_put32(debug_response+44,now);
  k_spin_unlock(&debug_lock,key);
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
- extern void velvet_split_link_snapshot(uint8_t out[64]);
- velvet_split_link_snapshot(debug_response+52);
+ extern void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3]);
+ /* Reserved bytes 48..50 hold per-slot SMP codes, byte 51 their format. */
+ velvet_split_link_snapshot(debug_response+52,debug_response+48);
+ debug_response[51]=1;
  extern void velvet_security_snapshot(uint8_t out[8]);
  velvet_security_snapshot(debug_response+116);
 #endif

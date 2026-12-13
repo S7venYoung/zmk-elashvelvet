@@ -14,14 +14,20 @@ def replace(path, old, new, marker):
 
 def central(app):
     path = Path(app) / "src/split/bluetooth/central.c"
+    replace(path, "    confirm_peripheral_slot_conn(conn);",
+            "    velvet_smp_status(conn, true);\n    confirm_peripheral_slot_conn(conn);",
+            "velvet_smp_status(conn, true)")
     replace(path, "static bool is_scanning = false;", """static bool is_scanning = false;
 /* SPLIT_LINK_DIAGNOSTICS: observation only, no transport state changes. */
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/atomic.h>
 static atomic_t link_scan_error, link_scan_attempts, link_connect_error;
 
+extern uint8_t velvet_smp_status(struct bt_conn *conn, bool reset);
+struct velvet_snapshot { uint8_t *out; uint8_t *trace; };
 static void link_snapshot_conn(struct bt_conn *conn, void *data) {
-    uint8_t *out = data;
+    struct velvet_snapshot *snapshot = data;
+    uint8_t *out = snapshot->out;
     struct bt_conn_info info;
     if (bt_conn_get_info(conn, &info)) return;
     for (unsigned i = 0; i < MIN(3, ZMK_SPLIT_BLE_PERIPHERAL_COUNT); i++) {
@@ -33,11 +39,13 @@ static void link_snapshot_conn(struct bt_conn *conn, void *data) {
         memcpy(slot + 8, peer->a.val, 6);
         slot[14] = info.id;
         slot[15] = peer->type;
+        snapshot->trace[i] = velvet_smp_status(conn, false);
     }
 }
 
-void velvet_split_link_snapshot(uint8_t out[64]) {
+void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3]) {
     memset(out, 0, 64);
+    struct velvet_snapshot snapshot = {out, trace};
     out[0] = 1;
     out[1] = is_enabled;
     out[2] = is_scanning;
@@ -53,7 +61,7 @@ void velvet_split_link_snapshot(uint8_t out[64]) {
         sys_put_le16(peripherals[i].subscribe_params.ccc_handle, slot + 6);
     }
     /* foreach holds live connection references while inspecting security. */
-    bt_conn_foreach(BT_CONN_TYPE_LE, link_snapshot_conn, out);
+    bt_conn_foreach(BT_CONN_TYPE_LE, link_snapshot_conn, &snapshot);
 }
 """, "SPLIT_LINK_DIAGNOSTICS")
     replace(path,
