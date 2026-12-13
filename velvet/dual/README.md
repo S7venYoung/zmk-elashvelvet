@@ -23,7 +23,7 @@ Nano 同时接收左手、右手和 Pad 三个 split 外设。左右手开关机
 
 ## DYA
 
-独立模式连接 `Velvet46 Right`，右手显示系统信息和 Codex 主题，左手仍显示猫咪主题。鼠标、Tap Dance、Macro、Combo、Fast Keymap、Custom Settings、设备信息、默认层、OS Detection、输入流、物理布局、BLE 管理和 Devtool 使用 Pad 已验证的配置。
+独立模式连接 `Velvet Pro`，右手显示系统信息和 Codex 主题，左手仍显示猫咪主题。鼠标、Tap Dance、Macro、Combo、Fast Keymap、Custom Settings、设备信息、默认层、OS Detection、输入流、物理布局、BLE 管理和 Devtool 使用 Pad 已验证的配置。
 
 Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观设置仍按原流程保存。
 
