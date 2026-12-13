@@ -109,6 +109,35 @@ int velvet_left_select_identity(uint8_t identity) {
 """ + parser + source[end:]
         central.write_text(source)
 
+    msg = '        LOG_ERR("Scanning failed to start (err %d)", err);'
+    replace(central, msg, """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+        is_scanning = false; /* VELVET_SCAN_ROLLBACK */
+#endif
+""" + msg, "VELVET_SCAN_ROLLBACK")
+    anchor = "static void notify_transport_status(void) {"
+    replace(central, anchor, """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+/* This single-transport host runs the fallback only after settings_load. */
+int velvet_host_transport_start(void);
+int velvet_host_transport_start(void) {
+    extern const struct zmk_split_transport_central *active_transport;
+    if (IS_ENABLED(CONFIG_ZMK_BLE_CLEAR_BONDS_ON_START)) return -EPERM;
+    if (active_transport && active_transport != &bt_central) return -EBUSY;
+    active_transport = &bt_central;
+    return split_central_bt_set_enabled(true);
+}
+void velvet_host_link_status(uint8_t *out);
+void velvet_host_link_status(uint8_t *out) {
+    out[0] = is_enabled;
+    out[1] = is_scanning;
+    out[2] = peripherals[0].state;
+    out[3] = peripherals[0].subscribe_params.value_handle != 0;
+}
+#endif
+
+""" + anchor, "int velvet_host_transport_start(void)")
+
 
 if __name__ == "__main__":
     patch(sys.argv[1])

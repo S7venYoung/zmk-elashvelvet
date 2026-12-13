@@ -14,6 +14,7 @@ LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
  * even while the ordinary HID advertising set is connected to a computer. */
 static struct bt_le_ext_adv *beacon;
 static bool beacon_running;
+extern int velvet_host_transport_start(void);
 static const struct bt_data beacon_data[] = {
     BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_HOST_BEACON_UUID),
 };
@@ -21,6 +22,7 @@ static void beacon_tick(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(beacon_work, beacon_tick);
 static void beacon_tick(struct k_work *work) {
     ARG_UNUSED(work);
+    int scan_err = velvet_host_transport_start();
     int err = 0;
     if (!beacon) {
         const struct bt_le_adv_param param = {
@@ -35,7 +37,7 @@ static void beacon_tick(struct k_work *work) {
         if (!err || err == -EALREADY) beacon_running = true;
     }
     if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
-    if (!beacon_running) k_work_reschedule(&beacon_work, K_SECONDS(1));
+    if (!beacon_running || scan_err) k_work_reschedule(&beacon_work, K_SECONDS(1));
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {

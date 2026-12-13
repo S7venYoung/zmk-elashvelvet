@@ -36,6 +36,10 @@ def test_patch_contract(app):
         assert "velvet_left_select_identity" in once["src/split/bluetooth/peripheral.c"]
         assert "VELVET_HOST_DISCOVERY" in once["src/split/bluetooth/central.c"]
         assert "VELVET_DISCOVERY_UUID" in once["src/split/bluetooth/central.c"]
+        central = once["src/split/bluetooth/central.c"]
+        assert "active_transport = &bt_central;" in central
+        assert "is_scanning = false; /* VELVET_SCAN_ROLLBACK */" in central
+        assert "velvet_host_link_status" in central
         # Velvet's host UUID is not the Pad split UUID and cannot discover Pad.
         assert "0x11, 0x6e, 0x40, 0x02" in once["src/split/bluetooth/central.c"]
     assert {path: (app / path).read_text() for path in paths} == originals
