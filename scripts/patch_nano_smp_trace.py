@@ -100,7 +100,38 @@ static void velvet_smp_note(struct bt_conn *conn, uint8_t code)
     marker = 'smp_pairing_complete(smp, BT_SMP_ERR_UNSPECIFIED);\n\n\t/* smp_pairing_complete clears flags'
     once(marker, 'velvet_smp_note(smp->chan.chan.conn, 0x80);\n\t' + marker)
     path.with_name("velvet_smp_sites.json").write_text(json.dumps(sites, indent=2))
+    # First errors since boot; no key data, no change to crypto return codes.
+    marker = 'LOG_ERR("Failed to generate DHKey");'
+    once(marker, 'atomic_cas(&velvet_dh_error, 0, err);\n\t\t' + marker)
+    text = text.replace("static atomic_t velvet_smp_trace[CONFIG_BT_MAX_CONN];",
+        "static atomic_t velvet_dh_error;\n"
+        "int velvet_first_dh_error(void);\n"
+        "int velvet_first_dh_error(void) { return atomic_get(&velvet_dh_error); }\n"
+        "static atomic_t velvet_smp_trace[CONFIG_BT_MAX_CONN];")
+    path.write_text(text)
+
+def patch_cmac(root):
+    path = Path(root) / "subsys/bluetooth/crypto/bt_crypto_psa.c"
+    text = path.read_text()
+    if "velvet_first_cmac_error" in text:
+        return
+    anchor = "int bt_crypto_aes_cmac("
+    if text.count(anchor) != 1:
+        raise ValueError("Unexpected AES-CMAC backend")
+    text = text.replace(anchor, """#include <zephyr/sys/atomic.h>
+static atomic_t velvet_cmac_error;
+int velvet_first_cmac_error(void);
+int velvet_first_cmac_error(void) { return atomic_get(&velvet_cmac_error); }
+
+""" + anchor)
+    for marker, result in [('LOG_ERR("Failed to import AES key %d", status);', 'status'),
+                           ('LOG_ERR("Failed to compute MAC %d", status);',
+                            'status != PSA_SUCCESS ? status : destroy_status')]:
+        if text.count(marker) != 1:
+            raise ValueError("Unexpected CMAC error path")
+        text = text.replace(marker, f"atomic_cas(&velvet_cmac_error, 0, {result});\n\t\t" + marker)
     path.write_text(text)
 
 if __name__ == "__main__":
     patch(sys.argv[1])
+    patch_cmac(sys.argv[1])

@@ -137,7 +137,16 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
           cfg=Path('build/velvet_nano_dongle/zephyr/.config').read_text()
+          assert 'CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=8\n' in cfg
+          assert 'CONFIG_COMMON_LIBC_MALLOC_ARENA_SIZE=-1\n' in cfg
+          link=Path('build/velvet_nano_dongle/zephyr/zmk.map').read_text()
+          def sym(name):
+              return int(re.search(r'^\s*(0x[0-9a-fA-F]+)\s+'+name+r'\s+=',link,re.M)[1],16)
+          arena=sym('__kernel_ram_end')-sym('_end')
+          print('Nano libc arena before alignment:',arena)
+          assert arena >= 1024, arena
           for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8','CONFIG_BT_CONN_TX_MAX=32','CONFIG_BT_L2CAP_TX_BUF_COUNT=6','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
               assert required+'\n' in cfg,required
           PY

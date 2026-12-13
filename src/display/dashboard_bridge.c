@@ -57,7 +57,15 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  extern void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3],uint8_t *detail);
  /* Reserved bytes 48..50 hold per-slot SMP codes, byte 51 their format. */
  /* 08 02 only: replace the left ACK with three little-endian trace words. */
- if(detail) memset(debug_response+12,0,12);
+ if(detail) {
+  extern int velvet_first_dh_error(void);
+  extern int velvet_first_cmac_error(void);
+  memset(debug_response+12,0,12);
+  /* Detail-only right ACK: first global failures since boot, signed LE32. */
+  dash_debug_put32(debug_response+24,(uint32_t)velvet_first_cmac_error());
+  dash_debug_put32(debug_response+28,(uint32_t)velvet_first_dh_error());
+  dash_debug_put32(debug_response+32,1);
+ }
  velvet_split_link_snapshot(debug_response+52,debug_response+48,detail?debug_response+12:NULL);
  debug_response[51]=detail?2:1;
  extern void velvet_security_snapshot(uint8_t out[8]);
