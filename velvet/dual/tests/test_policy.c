@@ -4,6 +4,11 @@
 #include "../policy.h"
 #include "../link.h"
 int main(void) {
+    assert(velvet_legacy_host_name("Velvet46 Right"));
+    assert(!velvet_legacy_host_name("Velvet46 Right 2"));
+    assert(!velvet_legacy_host_name("Velvet Pro"));
+    assert(!velvet_legacy_host_name("Velvet46"));
+    assert(!velvet_legacy_host_name(NULL));
     assert(velvet_crc32((const uint8_t *)"123456789", 9) == 0xcbf43926u);
     uint32_t words[8]; memset(words, 255, sizeof(words));
     assert(velvet_read_mode(words, 8) == 0);

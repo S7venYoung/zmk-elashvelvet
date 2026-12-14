@@ -2,6 +2,11 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
+
+static inline bool velvet_legacy_host_name(const char *name) {
+    return name && strcmp(name, "Velvet46 Right") == 0;
+}
 /* Discovery only: the actual split GATT service remains the ZMK service. */
 #define VELVET_HOST_BEACON_UUID \
     0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0x01

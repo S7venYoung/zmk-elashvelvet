@@ -10,6 +10,7 @@
 LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
 
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+#include <zmk/ble.h>
 /* A separate nonconnectable legacy packet lets the left find this host
  * even while the ordinary HID advertising set is connected to a computer. */
 static struct bt_le_ext_adv *beacon;
@@ -41,6 +42,12 @@ static void beacon_tick(struct k_work *work) {
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
+    /* settings_load() restores the old GAP name even after a UF2 update. */
+    if (velvet_legacy_host_name(bt_get_name())) {
+        char name[] = CONFIG_BT_DEVICE_NAME;
+        int err = zmk_ble_set_device_name(name);
+        if (err) LOG_WRN("Host BLE name update failed (%d)", err);
+    }
     k_work_schedule(&beacon_work, K_NO_WAIT);
 }
 #else
