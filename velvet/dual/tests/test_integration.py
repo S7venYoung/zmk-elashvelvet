@@ -67,6 +67,7 @@ def test_build_arguments():
             args = next(line.split(": ", 1)[1].strip("'") for line in generated.splitlines()
                         if "cmake-args: " in line)
             tokens = args.split()
+            assert ("-DDTS_EXTRA_CPPFLAGS=-DVELVET_HOST_ONLY=1" in tokens) == (mode == "host")
             selected = [token.split("=", 1)[1] for token in tokens
                         if token.startswith("-DEXTRA_CONF_FILE=")]
             assert len(selected) == 1
@@ -99,17 +100,38 @@ def test_overlay_preprocessing():
             assert not re.search(r"\b(?:VELVET_RC|RC)\s*\(", text)
             assert 'reg = <0xeb000 0x1000>;' in text
             if mode == "host":
-                matrix = re.search(r"map\s*=\s*<(.*?)>;", text, re.S)[1]
-                positions = re.findall(r"\(\(\((\d+)\)\s*<<\s*8\)\s*\+\s*\((\d+)\)\)", matrix)
-                assert len(positions) == 77
-                original = (ROOT / "boards/shields/velvet/velvet_nano_dongle.overlay").read_text()
-                assert positions == re.findall(r"\bRC\((\d+),(\d+)\)", original)
+                assert "&default_transform" not in text
+
+
+def test_host_keymap():
+    board = ROOT / "boards/shields/velvet"
+    source = (ROOT / "config/velvet.keymap").read_text()
+    layout = (board / "velvet-layouts.dtsi").read_text()
+    def preprocess(text, host):
+        text = re.sub(r"^#include.*$", "", text, flags=re.M)
+        return subprocess.check_output(["cc", "-E", "-P", "-x", "assembler-with-cpp",
+            *(["-DVELVET_HOST_ONLY=1"] if host else []), "-"], input=text, text=True)
+    def layers(host):
+        body = preprocess(source, host).split("keymap {", 1)[1]
+        assert ("pad_fn" in body) == (not host)
+        return [re.findall(r"&\w+[^&]*", b) for b in re.findall(r"bindings\s*=\s*<(.*?)>;", body, re.S)]
+    shared, standalone = layers(False), layers(True)
+    assert list(map(len, shared)) == [77]*4
+    assert list(map(len, standalone)) == [61]*3
+    for i, layer in enumerate(standalone):
+        assert [v.split() for v in layer] == [v.split() for v in shared[i][:61]]
+    assert preprocess(layout, True).count("&key_physical_attrs") == 61
+    assert preprocess(layout, False).count("&key_physical_attrs") == 77
+    def coords(name):
+        return re.findall(r"RC\(\d+,\d+\)", (board / name).read_text())
+    assert coords("velvet.dtsi") == coords("velvet_nano_dongle.overlay")[:61]
 
 
 if __name__ == "__main__":
     test_pad_files_unchanged()
     test_build_arguments()
     test_overlay_preprocessing()
+    test_host_keymap()
     if len(sys.argv) > 1:
         test_patch_contract(Path(sys.argv[1]))
     print("Velvet integration: Pad isolation, CMake argv paths, patch anchors, host UUID and idempotence passed")

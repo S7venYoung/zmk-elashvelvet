@@ -20,7 +20,7 @@ BASE_ARGS = {
         "-DCONFIG_VELVET_DASHBOARD_DISPLAY=y "
         "-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256"
     ),
-    "host": "",
+    "host": "-DDTS_EXTRA_CPPFLAGS=-DVELVET_HOST_ONLY=1",
 }
 
 

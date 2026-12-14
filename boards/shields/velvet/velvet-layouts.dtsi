@@ -69,6 +69,7 @@
             , <&key_physical_attrs 100 100 1450  400       0     0     0>
             , <&key_physical_attrs 100 100 1550  425       0     0     0>
 
+#ifndef VELVET_HOST_ONLY
 , <&key_physical_attrs 100 100 2100 0 0 0 0>
 , <&key_physical_attrs 100 100 2200 0 0 0 0>
 , <&key_physical_attrs 100 100 2300 0 0 0 0>
@@ -85,6 +86,7 @@
 , <&key_physical_attrs 100 100 2200 300 0 0 0>
 , <&key_physical_attrs 100 100 2300 300 0 0 0>
 , <&key_physical_attrs 100 100 2400 300 0 0 0>
+#endif
 ;
     };
 };

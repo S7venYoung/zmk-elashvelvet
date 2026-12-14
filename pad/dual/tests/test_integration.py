@@ -10,7 +10,10 @@ def bindings(s):
         starts=list(re.finditer(r'&\w+',body));result.append([' '.join(body[x.start():(starts[i+1].start() if i+1<len(starts) else len(body))].split()) for i,x in enumerate(starts)])
     return result
 old=original('config/velvet.keymap');new=(root/'config/velvet.keymap').read_text()
-before,after=bindings(old),bindings(new)
+# Nano includes the guarded Pad blocks. Strip their delimiters so the raw
+# parser doesn't count a preprocessor directive as part of Velvet key 61.
+nano=re.sub(r'^#ifndef VELVET_HOST_ONLY\n(.*?)^#endif$',r'\1',new,flags=re.M|re.S)
+before,after=bindings(old),bindings(nano)
 assert len(before)==3 and len(after)==4
 assert all(len(x)==61 for x in before) and all(len(x)==77 for x in after)
 assert all(after[i][:61]==before[i] for i in range(3)), 'Original bindings changed'

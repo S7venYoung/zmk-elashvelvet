@@ -66,10 +66,12 @@
 &kp LSHFT  &kp Z         &kp X             &kp C         &kp V   &kp B      &trans     &kp N         &kp M   &kp COMMA   &kp DOT    &kp SLASH  &kp RIGHT_SHIFT
            &kp CAPSLOCK  &kp LEFT_CONTROL  &kp LEFT_ALT  &mo 2   &kp SPACE             &kp SPACE     &mo 1   &kp DELETE  &kp MINUS  &kp EQUAL
 
+#ifndef VELVET_HOST_ONLY
 &kp KP_N7 &kp KP_N8 &kp KP_N9 &kp KP_PLUS
 &kp KP_N4 &kp KP_N5 &kp KP_N6 &kp KP_MINUS
 &kp KP_N1 &kp KP_N2 &kp KP_N3 &kp KP_ENTER
 &mo 3 &kp KP_N0 &kp KP_DOT &kp BSPC
+#endif
 >;
 
             label = "BASE";
@@ -83,10 +85,12 @@
 &trans     &trans  &trans  &trans        &trans           &trans  &trans  &kp C_MUTE         &trans            &trans             &trans          &trans           &trans
            &trans  &trans  &trans        &trans           &trans          &trans             &trans            &trans             &trans          &trans
 
+#ifndef VELVET_HOST_ONLY
 &kp KP_N7 &kp KP_N8 &kp KP_N9 &kp KP_PLUS
 &kp KP_N4 &kp KP_N5 &kp KP_N6 &kp KP_MINUS
 &kp KP_N1 &kp KP_N2 &kp KP_N3 &kp KP_ENTER
 &mo 3 &kp KP_N0 &kp KP_DOT &kp BSPC
+#endif
 >;
 
         };
@@ -99,14 +103,17 @@
 &trans     &trans  &trans  &trans  &trans  &trans  &trans  &bt BT_SEL 0  &bt BT_SEL 1  &bt BT_SEL 2  &bt BT_SEL 3  &bt BT_SEL 4    &trans
            &trans  &trans  &trans  &trans  &trans          &trans        &trans        &trans        &bt BT_CLR    &bt BT_CLR_ALL
 
+#ifndef VELVET_HOST_ONLY
 &kp KP_N7 &kp KP_N8 &kp KP_N9 &kp KP_PLUS
 &kp KP_N4 &kp KP_N5 &kp KP_N6 &kp KP_MINUS
 &kp KP_N1 &kp KP_N2 &kp KP_N3 &kp KP_ENTER
 &mo 3 &kp KP_N0 &kp KP_DOT &kp BSPC
+#endif
 >;
 
         };
 
+#ifndef VELVET_HOST_ONLY
         pad_fn { bindings = <
 &trans
 &trans
@@ -174,5 +181,6 @@
 &none &none &none &none
 &trans &kp KP_NUMLOCK &kp KP_DIVIDE &kp KP_MULTIPLY
 >; };
+#endif
 };
 };

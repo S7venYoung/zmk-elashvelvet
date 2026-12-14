@@ -5,25 +5,7 @@
 &storage_partition {
     reg = <VELVET_SLOT_B_NVS (VELVET_MODE_JOURNAL - VELVET_SLOT_B_NVS)>;
 };
-/* Match the branch's 77-entry layout/keymap without scanning Pad positions.
- * This host only discovers the left-hand's dedicated UUID, never the Pad.
- */
-&default_transform {
-    rows = <9>;
-    map = <
-#define VELVET_RC(row, column) (((row) << 8) + (column))
-        VELVET_RC(0,0) VELVET_RC(0,1) VELVET_RC(0,2) VELVET_RC(0,3) VELVET_RC(0,4) VELVET_RC(0,5) VELVET_RC(0,7) VELVET_RC(0,8) VELVET_RC(0,9) VELVET_RC(0,10) VELVET_RC(0,11) VELVET_RC(0,12)
-        VELVET_RC(1,0) VELVET_RC(1,1) VELVET_RC(1,2) VELVET_RC(1,3) VELVET_RC(1,4) VELVET_RC(1,5) VELVET_RC(1,6) VELVET_RC(1,7) VELVET_RC(1,8) VELVET_RC(1,9) VELVET_RC(1,10) VELVET_RC(1,11) VELVET_RC(1,12)
-        VELVET_RC(2,0) VELVET_RC(2,1) VELVET_RC(2,2) VELVET_RC(2,3) VELVET_RC(2,4) VELVET_RC(2,5) VELVET_RC(2,6) VELVET_RC(2,7) VELVET_RC(2,8) VELVET_RC(2,9) VELVET_RC(2,10) VELVET_RC(2,11) VELVET_RC(2,12)
-        VELVET_RC(3,0) VELVET_RC(3,1) VELVET_RC(3,2) VELVET_RC(3,3) VELVET_RC(3,4) VELVET_RC(3,5) VELVET_RC(3,6) VELVET_RC(3,7) VELVET_RC(3,8) VELVET_RC(3,9) VELVET_RC(3,10) VELVET_RC(3,11) VELVET_RC(3,12)
-        VELVET_RC(4,1) VELVET_RC(4,2) VELVET_RC(4,3) VELVET_RC(4,4) VELVET_RC(4,5) VELVET_RC(4,7) VELVET_RC(4,8) VELVET_RC(4,9) VELVET_RC(4,10) VELVET_RC(4,11)
-        VELVET_RC(5,0) VELVET_RC(5,1) VELVET_RC(5,2) VELVET_RC(5,3)
-        VELVET_RC(6,0) VELVET_RC(6,1) VELVET_RC(6,2) VELVET_RC(6,3)
-        VELVET_RC(7,0) VELVET_RC(7,1) VELVET_RC(7,2) VELVET_RC(7,3)
-        VELVET_RC(8,0) VELVET_RC(8,1) VELVET_RC(8,2) VELVET_RC(8,3)
-#undef VELVET_RC
-    >;
-};
+/* Inherit the native 61-position transform and right column offset. */
 #include <behaviors/runtime_macro.dtsi>
 #include <behaviors/runtime_tapdance.dtsi>
 / { studio_mouse_behaviors { behaviors = <&mkp &mmv &msc>; }; };

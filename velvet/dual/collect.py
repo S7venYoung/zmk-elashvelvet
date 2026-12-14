@@ -48,6 +48,12 @@ def collect(mode, build, output):
         # Runtime BUILD_ASSERT also checks these; verify the built DTS as evidence.
         dts = (src / "zephyr.dts").read_text()
         assert 'label = "velvet-dual-mode";' in dts
+        if mode == "host":
+            layout = dts.split("velvet_layout: velvet_layout {", 1)[1].split("};", 1)[0]
+            transform = dts.split("default_transform: keymap_transform_0 {", 1)[1]
+            positions = re.search(r"\bmap\s*=\s*<([^>]+)>", transform)[1].split()
+            assert len(positions) == layout.count("&key_physical_attrs") == 61
+            assert "pad_fn {" not in dts
     symbols = (src / "zmk.map").read_text()
     required_symbols = ["velvet_left_select_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
