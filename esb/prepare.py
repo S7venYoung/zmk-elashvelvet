@@ -59,7 +59,7 @@ def install(mode):
         conf += 'CONFIG_ZMK_BLE=n\n'
     conf += 'CONFIG_ZMK_SPLIT_BLE=' + ('y' if mode == 'left' else 'n') + '\n'
     if mode == 'nano':
-        conf += 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
+        conf += 'CONFIG_ZMK_BATTERY_REPORTING=y\nCONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
     if mode == 'pad':
         cfg = Path('pad/dual/dongle.conf')
         dts = Path('pad/dual/dongle.overlay')
@@ -98,7 +98,7 @@ def verify(mode, path):
     if mode == 'nano':
         if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
             raise ValueError('Watchdog split RPC exceeds the ESB frame')
-        expected += ['CONFIG_ZMK_WATCHDOG=y', 'CONFIG_ZMK_WATCHDOG_STUDIO_RPC=y',
+        expected += ['CONFIG_ZMK_BATTERY_REPORTING=y', 'CONFIG_ZMK_WATCHDOG=y', 'CONFIG_ZMK_WATCHDOG_STUDIO_RPC=y',
                      'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y', 'CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
     if ('CONFIG_ZMK_SPLIT_BLE=y' in cfg) != (mode == 'left'):
         raise ValueError('Unexpected BLE split role')

@@ -4,6 +4,15 @@ from pathlib import Path
 import sys
 
 def patch(source):
+    # damex raises the same ZMK battery event as the BLE split transport.
+    # Keep storage, subscription, callback and logging under one guard.
+    ble = "#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)"
+    both = ("#if (IS_ENABLED(CONFIG_ZMK_SPLIT_BLE) || IS_ENABLED(CONFIG_ZMK_SPLIT_ESB))"
+            " && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)")
+    if "static uint8_t peripheral_batteries[" in source:
+        if source.count(ble) + source.count(both) != 4:
+            raise ValueError("Unexpected Prospector peripheral battery guards")
+        source = source.replace(ble, both)
     # Both are enum members in our pinned Zephyr 4.1, never preprocessor macros.
     # Wrong fallback combines a 26-byte payload with the forced name in one AD.
     for option in ("BT_LE_ADV_OPT_FORCE_NAME_IN_AD", "BT_LE_ADV_OPT_SCANNABLE"):
