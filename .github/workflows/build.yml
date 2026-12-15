@@ -133,6 +133,8 @@ jobs:
           python3 scripts/patch_split_security_gate.py dependencies/zmk/app
           python3 scripts/patch_nano_queue.py dependencies/zmk/app
           python3 scripts/test_nano_queue.py dependencies/zmk/app
+          python3 scripts/patch_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
+          python3 scripts/test_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
       - name: Build only shared Nano receiver
         run: west zmk-build -d ./build -q
       - name: Verify receiver capacity and collect
@@ -149,6 +151,8 @@ jobs:
           arena=sym('__kernel_ram_end')-sym('_end')
           print('Nano libc arena before alignment:',arena)
           assert arena >= 1024, arena
+          assert 'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y' in cfg
+          assert 'CONFIG_UART_INTERRUPT_DRIVEN=y' in cfg
           for required in ['CONFIG_ZMK_SPLIT_BLE_CENTRAL_SPLIT_RUN_STACK_SIZE=1792','CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=3','CONFIG_BT_MAX_CONN=4','CONFIG_BT_MAX_PAIRED=8','CONFIG_BT_CONN_TX_MAX=32','CONFIG_BT_L2CAP_TX_BUF_COUNT=6','CONFIG_ZMK_POINTING=y','CONFIG_ZMK_RUNTIME_TAPDANCE_STUDIO_RPC=y']:
               assert required+'\n' in cfg,required
           PY

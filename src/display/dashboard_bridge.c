@@ -39,6 +39,20 @@ static bool encode_debug(pb_ostream_t *stream,const pb_field_t *field,void *cons
 }
 static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  if(req->payload.size!=2||req->payload.bytes[0]!=8)return false;
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_WATCHDOG_FREEZE_DETECT)
+ /* 08 03: separate snapshot, preserving wire formats 1 and 2. */
+ if(req->payload.bytes[1]==3){
+  extern void velvet_freeze_snapshot(uint32_t *handler,uint32_t *seconds);
+  uint32_t handler,seconds;
+  velvet_freeze_snapshot(&handler,&seconds);
+  memset(debug_response,0,sizeof(debug_response));
+  debug_response[0]=3;
+  dash_debug_put32(debug_response+4,handler);
+  dash_debug_put32(debug_response+8,seconds);
+  dash_debug_put32(debug_response+12,k_uptime_get_32());
+  res->funcs.encode=encode_debug;res->arg=NULL;return true;
+ }
+#endif
  bool detail=req->payload.bytes[1]==2 && IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE);
  if(!detail && req->payload.bytes[1]!=1)return false;
  uint32_t now=k_uptime_get_32();
