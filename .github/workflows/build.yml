@@ -127,8 +127,6 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: python3 pad/dual/tests/test_integration.py
       - run: |
-          cc -std=c11 -Wall -Werror esb/test_wire.c -o /tmp/esb-test
-          /tmp/esb-test
           python3 esb/prepare.py manifest nano
       - run: west init -l config && west update --narrow && west zephyr-export
       - name: Preserve established Nano fixes
@@ -139,8 +137,8 @@ jobs:
           python3 scripts/patch_nano_scanner_advertising.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 pad/dual/prepare_nano_build.py
-          sh esb/tests/run.sh dependencies/zmk/app dependencies/zmk-feature-split-esb
           python3 esb/prepare.py install nano
+          sh esb/tests/run.sh dependencies/zmk/app dependencies/zmk-feature-split-esb
           python3 scripts/patch_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
           python3 scripts/test_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
       - name: Build only shared Nano receiver

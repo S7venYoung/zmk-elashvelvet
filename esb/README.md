@@ -26,10 +26,13 @@
 
 ## 传输和验证
 
-[badjeff ESB 模块](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6) 提供 NCS ESB 驱动和 MPSL 时隙。prepare.py 只在 Actions 的四个无线目标工作区装入本分支的传输层。Nano 和左手启用 Nordic SDC 共存，独立主机镜像不注入 ESB 依赖。无线速率 2 Mbps，固定信道，未启用单机跳频。
+直接引用 [damex/zmk-feature-split-esb 的 ca139eb](https://github.com/damex/zmk-feature-split-esb/tree/ca139eb679ffb091d04943a5bcb383c44c5af556)。三条 pipe 共用其传输、跳频、重传、保活和按键恢复代码。接收器根据链路质量决定换频，外设失联后搜索重合信道。采用上游默认 2474–2483 MHz 信道池，保留 2474、2478、2483 MHz 三个锚点，至少保留六个活跃频道。活跃窗口 32 ms，空闲保活 128 ms，失联阈值 700 ms。该阈值不保证在操作系统启动自动重复前释放按键。
 
-每次按键发送完整位置位图，空闲心跳周期按设备分别为 100、107、114 ms。Nano 收到重复或乱序序号时丢弃该包。每 100 ms 检查一次，连续 700 ms 没有新状态时释放该设备的按键。断连保护不能保证系统开始自动重复前就松键，断网期间完整丢失的短按也无法恢复。
+### 与上游的差异
 
-ACK 载荷回传 vldash 和 vlcat，外设上报 vlthalf、vldack 和电量。仅支持这些指定事件，未实现通用 DYA 分体 RPC、远程行为调用和任意大包转发。Pad 灯效沿用本地快捷键。Nano 的 velvet_display 请求 08 01 保留前 48 字节。字节 51 为 0xE1 时，字节 48 的 bit 0、1、2 表示左、右、Pad 在线，偏移 52、56、60 为各自接收的有效状态包计数（小端 uint32）。不要用旧 SMP 字段解释这些字节。
+- 原版 8 字节按键位图扩至 10 字节，覆盖 0–76，全套必须使用相同协议。Nano 的 ZMK 来源数组扩为 3，Pad 只占用 61–76。
+- Cormoran 的短事件用 12 字节名称上限和 24 字节数据上限，适配 48 字节载荷。保留 vldash、vlcat、vlthalf 和 vldack。ESB 模式关掉大包 DYA 分体 RPC 和跨设备矩阵诊断，主机本地 DYA 改键仍保留。Pad 无屏，不下发屏幕事件。
+- 右手 Dongle 和 Pad Dongle 使用上游 NCS 依赖。Nano 和左手需要 BLE，另用兼容 Zephyr 4.1 的 SDC SDK 及 [MPSL 时隙辅助代码](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb)，仅引入校验过的 timeslot.c 和 timeslot.h。未采用该项目的 ESB 传输或跳频实现。Nano 跳过直接独占 RADIO 的开机能量扫描，保留历史掩码恢复和运行时信道评估。
+- Nano 的 velvet_display 请求 08 01 保留前 48 字节。字节 51 是 0xE2 时，字节 48 的 bit 0、1、2 表示左、右、Pad 在线，49 为信道编号，50 为 epoch，52–54 为各自的有符号 RSSI。不要用旧 SMP 字段解释这些字节。
 
-主机测试覆盖帧范围、序号回绕、模拟按键收发、离线释放和模式分流。Actions 需核对实际链接占用、SDC 配置和双镜像边界。实机另需检查三端同时输入、按住时断电、休眠首键、右手切换后左手唤醒、屏幕主题、WPM、电量、扫描仪与 Cube，以及续航。
+主机测试直接引用适配后的上游 esb_wire.c、esb_keepalive.c、hop_policy.c。Actions 需核对实际链接占用、SDC 配置和双镜像边界。实机另需检查三端同时输入、按住时断电、休眠首键、右手切换后左手唤醒、屏幕主题、WPM、电量、扫描仪与 Cube，以及续航。

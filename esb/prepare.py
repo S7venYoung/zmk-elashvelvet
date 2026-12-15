@@ -1,12 +1,12 @@
 """Run inside a disposable Actions checkout, only for the four radio targets."""
 from pathlib import Path
-import shutil
+from adapter import adapt
 import sys
 
 HERE = Path(__file__).resolve().parent
 PROJECTS = """    - name: zmk-feature-split-esb
-      url: https://github.com/badjeff/zmk-feature-split-esb
-      revision: 63800890d4e739fc6462fdc18ae1352ff0db20d6
+      url: https://github.com/damex/zmk-feature-split-esb
+      revision: ca139eb679ffb091d04943a5bcb383c44c5af556
     - name: sdk-nrf
       url: https://github.com/badjeff/sdk-nrf
       revision: 79530ea5fcd3ead0df25638e9df979c3d71a5c63
@@ -34,40 +34,24 @@ def replace(path, old, new):
 
 def manifest(mode):
     path = Path('pad/config/west.yml' if mode == 'pad' else 'config/west-dependency.yml')
-    replace(path, '  projects:\n', '  projects:\n' + PROJECTS)
+    projects = PROJECTS
+    if mode in ('dongle', 'pad'):
+        projects = PROJECTS.split('    - name: sdk-nrf')[0] + '      import: true\n'
+    replace(path, '  projects:\n', '  projects:\n' + projects)
 
 def install(mode):
     root = Path('pad' if mode == 'pad' else 'dependencies')
     app = root / 'zmk/app'
-    radio = root / 'zmk-feature-split-esb/src/split/esb'
-    shutil.copyfile(HERE / 'wire.h', radio / 'wire.h')
-    shutil.copyfile(HERE / 'transport.c', radio / 'velvet_transport.c')
-    cmake = radio / 'CMakeLists.txt'
-    replace(cmake, '''zephyr_library_sources( common.c )
-zephyr_library_sources_ifdef(CONFIG_ZMK_SPLIT_ROLE_CENTRAL  central.c)
-zephyr_library_sources_ifndef(CONFIG_ZMK_SPLIT_ROLE_CENTRAL peripheral.c)''',
-            'zephyr_library_sources(velvet_transport.c)')
-    if mode == 'nano':
-        replace(radio / 'app_esb.c', '        esb_start_rx();', '''        extern void velvet_refill_ack(void);
-        velvet_refill_ack();
-        esb_start_rx();''')
-    if mode == 'left':
-        replace(app / 'src/split/bluetooth/peripheral.c', '    identity = velvet_left_identity();',
-                '''    identity = velvet_left_identity();
-    if (identity == BT_ID_DEFAULT) return 0; /* No BLE split advertisement for Nano. */''')
-        anchor = '    if (!active_transport || !active_transport->api || !active_transport->api->report_event) {'
-        replace(app / 'src/split/peripheral.c', anchor, '''    extern uint8_t velvet_left_identity(void);
-    extern int velvet_esb_report(const struct zmk_split_transport_peripheral_event *);
-    if (!velvet_left_identity()) return velvet_esb_report(event);
-''' + anchor)
+    adapt(mode,root/'zmk-feature-split-esb',app)
     overlay = (HERE / 'radio.overlay').read_text()
     conf = (HERE / 'radio.conf').read_text()
-    conf += f'\nCONFIG_ZMK_SPLIT_ESB_PERIPHERAL_ID={IDS[mode]}\n'
+    if mode != 'nano':
+        overlay += '/ { chosen { zmk,esb-self = &velvet_esb_' + mode + '; }; };\n'
     if mode in ('nano', 'left'):
         conf += (HERE / 'coexist.conf').read_text()
         overlay += '\n&bt_hci_controller { compatible = "nordic,bt-hci-sdc"; status = "okay"; };\n'
     else:
-        conf += 'CONFIG_ZMK_BLE=n\nCONFIG_ZMK_SPLIT_ESB_USE_TIMESLOT=n\n'
+        conf += 'CONFIG_ZMK_BLE=n\n'
     conf += 'CONFIG_ZMK_SPLIT_BLE=' + ('y' if mode == 'left' else 'n') + '\n'
     if mode == 'nano':
         conf += 'CONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
@@ -86,6 +70,10 @@ zephyr_library_sources_ifndef(CONFIG_ZMK_SPLIT_ROLE_CENTRAL peripheral.c)''',
         if mode == 'left':
             path = Path('velvet/dual/build-selected.yaml')
             replace(path, '-DEXTRA_CONF_FILE=', f'-DEXTRA_DTC_OVERLAY_FILE={dts.resolve()} -DEXTRA_CONF_FILE=')
+    if mode != 'pad':
+        build = Path('build.yaml' if mode == 'nano' else 'velvet/dual/build-selected.yaml')
+        replace(build, '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256',
+                '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=24')
     with cfg.open('a') as out:
         out.write('\n' + conf)
     with dts.open('a') as out:
@@ -93,10 +81,15 @@ zephyr_library_sources_ifndef(CONFIG_ZMK_SPLIT_ROLE_CENTRAL peripheral.c)''',
 
 def verify(mode, path):
     cfg = Path(path).read_text().splitlines()
-    expected = ['CONFIG_ZMK_SPLIT_ESB=y', 'CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_COUNT=3',
-                f'CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_ID={IDS[mode]}']
+    expected = ['CONFIG_ZMK_SPLIT_ESB=y', 'CONFIG_ZMK_SPLIT_ESB_MAX_PAYLOAD=48',
+                'CONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=24','CONFIG_ESB_TX_FIFO_SIZE=8']
+    dts = Path(path).with_name('zephyr.dts').read_text()
+    assert 'zmk,split-esb' in dts
+    if mode != 'nano':
+        assert 'zmk,esb-self' in dts and 'velvet_esb_'+mode in dts
+        expected.append('CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_TRANSPORT_ESB=y')
     if mode in ('left','nano'):
-        expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ZMK_SPLIT_ESB_USE_TIMESLOT=y']
+        expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ESB_DYNAMIC_INTERRUPTS=y']
     if mode == 'nano':
         expected += ['CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
     if ('CONFIG_ZMK_SPLIT_BLE=y' in cfg) != (mode == 'left'):
