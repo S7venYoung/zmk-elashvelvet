@@ -1,3 +1,6 @@
 if(CONFIG_PAD_DUAL_IMAGE)
   target_sources(app PRIVATE src/mode_switch.c)
 endif()
+if(CONFIG_PAD_DUAL_IMAGE AND CONFIG_PAD_DUAL_IMAGE_SLOT EQUAL 1)
+  target_sources(app PRIVATE src/pad_history.c)
+endif()

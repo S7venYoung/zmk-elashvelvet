@@ -16,6 +16,8 @@
 #include "../policy.h"
 #if CONFIG_PAD_DUAL_IMAGE_SLOT == 0
 #include <zmk/endpoints.h>
+#else
+#include "pad_history.h"
 #endif
 LOG_MODULE_REGISTER(pad_dual, CONFIG_ZMK_LOG_LEVEL);
 BUILD_ASSERT(FIXED_PARTITION_OFFSET(pad_dual_mode) == PAD_MODE_JOURNAL);
@@ -124,6 +126,14 @@ static bool encode_info(pb_ostream_t *s, const pb_field_t *f, void *const *arg) 
            pb_encode_tag(s, PB_WT_STRING, 1) && pb_encode_string(s, response, sizeof(response));
 }
 static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
+    /* Requests 3..6 are read-only. Keep legacy status and mode switch intact. */
+    if (req->payload.size == 2 && req->payload.bytes[0] == 8 &&
+        req->payload.bytes[1] >= 3 && req->payload.bytes[1] < 3 + PAD_HISTORY_DEPTH) {
+        pad_read_history(req->payload.bytes[1] - 3, response);
+        res->funcs.encode = encode_info; res->arg = NULL; return true;
+    }
+#endif
     if (req->payload.size != 2 || req->payload.bytes[0] != 8 ||
         (req->payload.bytes[1] != 1 && req->payload.bytes[1] != 2)) return false;
     if (req->payload.bytes[1] == 2) schedule_action(1);

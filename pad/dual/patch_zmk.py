@@ -89,4 +89,66 @@ static uint8_t num_of_positions = ZMK_KEYMAP_LEN;
     diagnostics = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(diagnostics)
     diagnostics.peripheral(app)
+    # Pad slot B only. Do not add any new dependency to the standalone host.
+    guard = '#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1\n'
+    # The CDC FIFO is drained on the same USB worker as serial_cb.
+    # Yield on zero/partial writes so the next TX-ready interrupt can drain it.
+    uart = app / 'src/studio/uart_rpc_transport.c'
+    anchor = '            ring_buf_get_finish(tx_buf, MAX(sent, 0));'
+    replace(uart, anchor, anchor + '\n' + guard + """
+            if (sent <= 0 || (uint32_t)sent < claim_len) break; /* PAD_TX_BLOCKED */
+#endif""", 'PAD_TX_BLOCKED')
+    anchor = '            if (claim_len == 0) {\n                continue;'
+    replace(uart, anchor, """            if (claim_len == 0) {
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
+                break; /* PAD_TX_EMPTY */
+#else
+                continue;
+#endif""", 'PAD_TX_EMPTY')
+    for rel, anchor, body, marker in [
+        ('usb.c', '    usb_enable_ret = usb_enable(usb_status_cb);',
+         '    extern void pad_record_usb_init(int);\n    pad_record_usb_init(usb_enable_ret);', 'pad_record_usb_init'),
+        ('activity.c', '        set_state(ZMK_ACTIVITY_SLEEP);',
+         '        extern void pad_record_power(int);\n        pad_record_power(0);', 'pad_record_power(0)'),
+        ('activity.c', '            zmk_pm_resume_devices();',
+         '            pad_record_power(1);', 'pad_record_power(1)'),
+    ]:
+        replace(app / 'src' / rel, anchor, anchor + '\n' + guard + body + '\n#endif', marker)
+    peripheral = app / 'src/split/bluetooth/peripheral.c'
+    anchor = 'static void advertising_cb(struct k_work *work) {'
+    replace(peripheral, anchor, guard + """extern void pad_record_adv(int);
+extern void pad_record_link(int, uint8_t);
+static void pad_retry_cb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(pad_retry_work, pad_retry_cb);
+#endif
+""" + anchor + """
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
+    if (!enabled || is_connected) return;
+#endif""", 'pad_retry_work, pad_retry_cb')
+    anchor = '    atomic_set(&pad_adv_at, k_uptime_get_32());'
+    replace(peripheral, anchor, anchor + '\n' + guard + """    pad_record_adv(err);
+    if (err < 0 && err != -EALREADY && enabled && !is_connected)
+        k_work_reschedule(&pad_retry_work, K_SECONDS(3));
+    else
+        k_work_cancel_delayable(&pad_retry_work);
+#endif""", 'pad_record_adv(err)')
+    anchor = 'K_WORK_DEFINE(advertising_work, advertising_cb);'
+    replace(peripheral, anchor, anchor + '\n' + guard + """static void pad_retry_cb(struct k_work *work) {
+    ARG_UNUSED(work);
+    if (enabled && !is_connected) k_work_submit(&advertising_work);
+}
+#endif""", 'pad_retry_cb(struct k_work *work) {')
+    anchor = '    is_connected = (err == 0);'
+    replace(peripheral, anchor, anchor + '\n' + guard + """    if (is_connected) {
+        k_work_cancel_delayable(&pad_retry_work);
+        pad_record_link(1, 0);
+    } else if (enabled && err != BT_HCI_ERR_ADV_TIMEOUT) {
+        k_work_reschedule(&pad_retry_work, K_SECONDS(3));
+    }
+#endif""", 'pad_record_link(1, 0)')
+    anchor = '    is_connected = false;'
+    replace(peripheral, anchor, anchor + '\n' + guard + """    pad_record_link(0, reason);
+    /* Normally recycled() submits immediately. Cover a missed recycle. */
+    if (enabled) k_work_reschedule(&pad_retry_work, K_SECONDS(3));
+#endif""", 'pad_record_link(0, reason)')
 if __name__ == '__main__': patch(sys.argv[1])

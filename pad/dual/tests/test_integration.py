@@ -27,12 +27,16 @@ assert coords(new_map)[:61]==coords(old_map) and len(coords(new_map))==77
 # Exercise the actual patch against the selected ZMK checkout when supplied.
 if len(sys.argv)>1:
     spec=importlib.util.spec_from_file_location('patch',root/'pad/dual/patch_zmk.py');patch=importlib.util.module_from_spec(spec);spec.loader.exec_module(patch)
-    paths=['src/rgb_underglow.c','CMakeLists.txt','src/studio/rpc.c','src/physical_layouts.c','src/split/peripheral.c','src/split/bluetooth/service.c','src/split/bluetooth/peripheral.c','src/studio/CMakeLists.txt']
+    paths=['src/studio/uart_rpc_transport.c','src/usb.c','src/activity.c','src/rgb_underglow.c','CMakeLists.txt','src/studio/rpc.c','src/physical_layouts.c','src/split/peripheral.c','src/split/bluetooth/service.c','src/split/bluetooth/peripheral.c','src/studio/CMakeLists.txt']
     import shutil
     with tempfile.TemporaryDirectory() as tmp:
         app=Path(tmp)
         for rel in paths:
             (app/rel).parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(Path(sys.argv[1])/rel,app/rel)
         patch.patch(app);first=[(app/x).read_text() for x in paths];patch.patch(app)
+        peripheral=(app/'src/split/bluetooth/peripheral.c').read_text()
+        assert 'if (enabled && !is_connected) k_work_submit(&advertising_work);' in peripheral
+        assert 'err != -EALREADY && enabled && !is_connected' in peripheral
+        assert 'pad_record_power(0)' in (app/'src/activity.c').read_text()
         assert first==[(app/x).read_text() for x in paths]
 print('Pad integration: original 61 keys/layout preserved, 16 Pad keys appended, 4 layers and patch idempotence passed')
