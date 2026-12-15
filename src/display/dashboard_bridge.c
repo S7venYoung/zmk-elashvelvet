@@ -67,7 +67,7 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  dash_debug_put32(debug_response+40,acknowledgement_seen[1]?now-acknowledgement_at[1]:UINT32_MAX);
  dash_debug_put32(debug_response+44,now);
  k_spin_unlock(&debug_lock,key);
-#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && !IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  extern void velvet_split_link_snapshot(uint8_t out[64], uint8_t trace[3],uint8_t *detail);
  /* Reserved bytes 48..50 hold per-slot SMP codes, byte 51 their format. */
  /* 08 02 only: replace the left ACK with three little-endian trace words. */
@@ -84,6 +84,9 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
  debug_response[51]=detail?2:1;
  extern void velvet_security_snapshot(uint8_t out[8]);
  velvet_security_snapshot(debug_response+116);
+#elif IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+ extern void velvet_esb_diagnostics(uint8_t *out);
+ velvet_esb_diagnostics(debug_response+48);
 #endif
  res->funcs.encode=encode_debug;res->arg=NULL;return true;
 }

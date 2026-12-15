@@ -142,7 +142,7 @@ static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     response[2] = pad_read_mode((const void *)PAD_MODE_JOURNAL, PAD_PAGE_SIZE / 4);
     sys_put_le32((uint32_t)last_error, response + 4);
     sys_put_le32(k_uptime_get_32(), response + 8);
-#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1 && !IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
     extern void pad_split_link_snapshot(uint8_t out[32]);
     pad_split_link_snapshot(response + 16);
 #endif

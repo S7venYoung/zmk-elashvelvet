@@ -45,6 +45,7 @@ static void perform_action(struct k_work *work) {
                 return;
             }
         }
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
         for (int i = 0; i < CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS; i++) {
             char key[40];
             snprintf(key, sizeof(key), "ble/peripheral_addresses/%d", i);
@@ -55,6 +56,7 @@ static void perform_action(struct k_work *work) {
                 return;
             }
         }
+#endif
         sys_reboot(SYS_REBOOT_WARM);
     }
     atomic_clear(&pending_action);

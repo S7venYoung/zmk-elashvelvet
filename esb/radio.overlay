@@ -1,0 +1,8 @@
+/ {
+    velvet_esb: esb_split {
+        compatible = "zmk,esb-split";
+        base-addr-0 = <0x4D 0xB6 0x73 0xDA>;
+        base-addr-1 = <0xB4 0x63 0xC9 0x5A>;
+        addr-prefix = <0x39 0x6D 0xD3>;
+    };
+};

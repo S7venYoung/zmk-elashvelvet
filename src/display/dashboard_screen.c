@@ -107,7 +107,16 @@ static bool panel_connected(void) {
 #if defined(CONFIG_VELVET_DUAL_RIGHT) && defined(CONFIG_VELVET_DUAL_SLOT) && CONFIG_VELVET_DUAL_SLOT == 1
  return zmk_endpoint_is_connected();
 #else
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+ extern bool velvet_esb_connected(void);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+ extern uint8_t velvet_left_identity(void);
+ if (velvet_left_identity()) return zmk_split_bt_peripheral_is_connected();
+#endif
+ return velvet_esb_connected();
+#else
  return zmk_split_bt_peripheral_is_connected();
+#endif
 #endif
 }
 /* The standalone right is itself a central: feed its existing renderer the
@@ -187,7 +196,7 @@ static void publish_display_ack(struct k_work *work) {
   .type=ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_RELAY_EVENT,
   .data.relay_event.header={.event_type_size=sizeof(DASH_ACK_EVENT)-1,.event_data_size=DASH_ACK_SIZE}};
  strcpy(event.data.relay_event.event_type,DASH_ACK_EVENT);
- bool connected=zmk_split_bt_peripheral_is_connected();
+ bool connected=panel_connected();
  k_spinlock_key_t key=k_spin_lock(&lock);
  uint8_t selected=theme;
  bool fresh=received&&connected&&(uint32_t)(k_uptime_get_32()-received_at)<3000u;

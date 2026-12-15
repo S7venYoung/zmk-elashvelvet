@@ -27,6 +27,8 @@ jobs:
           /tmp/pad-policy
           python3 pad/dual/tests/test_package.py
           python3 pad/dual/tests/test_integration.py
+      - if: matrix.mode != 'host'
+        run: python3 esb/prepare.py manifest ${{ matrix.mode }}
       - run: west init -l config && west update --narrow && west zephyr-export
       - name: Install Velvet hooks
         run: |
@@ -34,8 +36,12 @@ jobs:
           python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
           python3 velvet/dual/patch_zmk.py dependencies/zmk/app
           python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
+      - if: matrix.mode != 'host'
+        run: python3 esb/prepare.py install ${{ matrix.mode }}
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
+      - if: matrix.mode != 'host'
+        run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*_dongle/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
         run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
       - uses: actions/upload-artifact@v4
@@ -84,7 +90,7 @@ jobs:
           mkdir -p firmware
           python3 velvet/dual/package.py internal/internal-velvet-selector-DO-NOT-FLASH/selector.bin internal/internal-velvet-dongle-DO-NOT-FLASH/image.uf2 internal/internal-velvet-host-DO-NOT-FLASH/image.uf2 firmware/velvet_right_dongle.uf2
           cp internal/internal-velvet-left-DO-NOT-FLASH/image.uf2 firmware/velvet_left_dongle.uf2
-          cp velvet/dual/README.md firmware/Velvet双模说明.md
+          cp esb/README.md firmware/ESB.md
       - uses: actions/upload-artifact@v4
         with:
           name: velvet-dual-firmware
