@@ -42,7 +42,12 @@ def manifest(mode):
 def install(mode):
     root = Path('pad' if mode == 'pad' else 'dependencies')
     app = root / 'zmk/app'
-    adapt(mode,root/'zmk-feature-split-esb',app)
+    # GPIO_ACTIVE_LOW must not depend on a transitive BLE driver include.
+    topology = root / 'zmk-feature-kscan-diagnostics/src/topology.c'
+    gpio = '#include <zephyr/dt-bindings/gpio/gpio.h>'
+    if gpio not in topology.read_text():
+        topology.write_text(gpio + '\n' + topology.read_text())
+    adapt(mode, root / 'zmk-feature-split-esb', app)
     overlay = (HERE / 'radio.overlay').read_text()
     conf = (HERE / 'radio.conf').read_text()
     if mode != 'nano':
@@ -54,7 +59,7 @@ def install(mode):
         conf += 'CONFIG_ZMK_BLE=n\n'
     conf += 'CONFIG_ZMK_SPLIT_BLE=' + ('y' if mode == 'left' else 'n') + '\n'
     if mode == 'nano':
-        conf += 'CONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
+        conf += 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
     if mode == 'pad':
         cfg = Path('pad/dual/dongle.conf')
         dts = Path('pad/dual/dongle.overlay')
@@ -91,7 +96,10 @@ def verify(mode, path):
     if mode in ('left','nano'):
         expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ESB_DYNAMIC_INTERRUPTS=y']
     if mode == 'nano':
-        expected += ['CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
+        if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
+            raise ValueError('Watchdog split RPC exceeds the ESB frame')
+        expected += ['CONFIG_ZMK_WATCHDOG=y', 'CONFIG_ZMK_WATCHDOG_STUDIO_RPC=y',
+                     'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y', 'CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
     if ('CONFIG_ZMK_SPLIT_BLE=y' in cfg) != (mode == 'left'):
         raise ValueError('Unexpected BLE split role')
     for setting in expected:

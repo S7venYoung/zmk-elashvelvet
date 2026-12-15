@@ -31,7 +31,7 @@
 ### 与上游的差异
 
 - 原版 8 字节按键位图扩至 10 字节，覆盖 0–76，全套必须使用相同协议。Nano 的 ZMK 来源数组扩为 3，Pad 只占用 61–76。
-- Cormoran 的短事件用 12 字节名称上限和 24 字节数据上限，适配 48 字节载荷。保留 vldash、vlcat、vlthalf 和 vldack。ESB 模式关掉大包 DYA 分体 RPC 和跨设备矩阵诊断，主机本地 DYA 改键仍保留。Pad 无屏，不下发屏幕事件。
+- Cormoran 的短事件用 12 字节名称上限和 24 字节数据上限，适配 48 字节载荷。保留 vldash、vlcat、vlthalf 和 vldack。ESB 模式关掉大包 DYA 分体 RPC 和跨设备矩阵诊断，主机本地 DYA 改键仍保留。Nano 保留本机 Watchdog、Studio 查询和卡死检测，关闭超出载荷限制的 Watchdog 分体 RPC。Pad 无屏，不下发屏幕事件。
 - 右手 Dongle 和 Pad Dongle 使用上游 NCS 依赖。Nano 和左手需要 BLE，另用兼容 Zephyr 4.1 的 SDC SDK 及 [MPSL 时隙辅助代码](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb)，仅引入校验过的 timeslot.c 和 timeslot.h。未采用该项目的 ESB 传输或跳频实现。Nano 跳过直接独占 RADIO 的开机能量扫描，保留历史掩码恢复和运行时信道评估。
 - Nano 的 velvet_display 请求 08 01 保留前 48 字节。字节 51 是 0xE2 时，字节 48 的 bit 0、1、2 表示左、右、Pad 在线，49 为信道编号，50 为 epoch，52–54 为各自的有符号 RSSI。不要用旧 SMP 字段解释这些字节。
 
