@@ -1,5 +1,6 @@
 """Run inside a disposable Actions checkout, only for the five radio targets."""
 from pathlib import Path
+from shared_radio import patch_radio
 from adapter import adapt, HOST_ADDRESS
 import sys
 
@@ -48,6 +49,9 @@ def install(mode):
     if gpio not in topology.read_text():
         topology.write_text(gpio + '\n' + topology.read_text())
     adapt(mode, root / 'zmk-feature-split-esb', app)
+    if mode in ('left', 'host'):
+        patch_radio(root / 'nrf/subsys/esb/esb.c',
+                    root / 'zmk-feature-split-esb/src/timeslot.c')
     overlay = (HERE / 'radio.overlay').read_text()
     conf = (HERE / 'radio.conf').read_text()
     if mode not in ('nano', 'host'):
@@ -102,6 +106,8 @@ def verify(mode, path):
         expected.append('CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_TRANSPORT_ESB=y')
     if mode in ('left','nano','host'):
         expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ESB_DYNAMIC_INTERRUPTS=y']
+    if mode in ('left', 'host'):
+        expected += ['CONFIG_MPSL_DYNAMIC_INTERRUPTS=y', 'CONFIG_ESB_SYS_TIMER2=y']
     if mode == 'nano':
         if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
             raise ValueError('Watchdog split RPC exceeds the ESB frame')

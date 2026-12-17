@@ -12,7 +12,7 @@ def swap(path, anchor, replacement):
         raise ValueError(f'{path}: expected one {anchor!r}')
     path.write_text(text.replace(anchor, replacement))
 
-def slots(src, cache):
+def slots(src, cache, mode):
     # Only the MPSL session helper, no split protocol or hop code.
     base = ('https://raw.githubusercontent.com/badjeff/zmk-feature-split-esb/'
             '63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb/')
@@ -23,8 +23,10 @@ def slots(src, cache):
         if hashlib.sha256(data).hexdigest() != digest:
             raise ValueError(name)
         (src / name).write_bytes(data)
-    for key, value in [('REQUEST_TIMEOUT_US',1000000),('LENGTH_US',10000),
-                       ('EXT_MARGIN_MARGIN',4000),('REQ_EARLIEST_MARGIN',2000)]:
+    # Short grants fit between host BLE connection events. Preserve Nano timing.
+    length = 5000 if mode == 'host' else 10000
+    for key, value in [('REQUEST_TIMEOUT_US',1000000),('LENGTH_US',length),
+                       ('EXT_MARGIN_MARGIN',length*2//5),('REQ_EARLIEST_MARGIN',length//5)]:
         swap(src/'timeslot.c', 'CONFIG_ZMK_SPLIT_ESB_TIMESLOT_'+key, str(value))
     shutil.copyfile(HERE/'slot.inc', src/'velvet_slot.inc')
     (src.parent/'modules/modules.cmake').write_text('# SDK already patched for SDC\n')
@@ -152,7 +154,7 @@ def adapt(mode, module, app, cache=None):
     if (command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_INVOKE_BEHAVIOR)
         command.data.invoke_behavior.behavior_dev[sizeof(command.data.invoke_behavior.behavior_dev)-1] = 0;''')
     if mode in ('nano','left','host'):
-        slots(src, cache)
+        slots(src, cache, mode)
     if mode == 'host':
         # In the opt-in diagnostic build, defer both init and ZMK's early enable.
         swap(src/'esb_link.c',

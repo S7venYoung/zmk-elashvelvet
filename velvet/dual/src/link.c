@@ -95,7 +95,7 @@ uint32_t velvet_route_diag(void) {
     return velvet_pack_route(atomic_get(&reports), atomic_get(&matches), flags,
                              atomic_get(&route_error));
 }
-static bool scan_started, callback_registered;
+static bool scan_started, own_scan, callback_registered;
 extern bool velvet_esb_connected(void);
 
 static int load_target(const char *name, size_t len, settings_read_cb read_cb, void *arg) {
@@ -145,6 +145,22 @@ static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_si
     if (velvet_target_ready() && !target) k_work_reschedule(&select_work, K_NO_WAIT);
 }
 static struct bt_le_scan_cb scan_callbacks = {.recv = scan_recv};
+static void start_scan(bool discovery) {
+    const struct bt_le_scan_param param = {
+        .type = BT_LE_SCAN_TYPE_PASSIVE,
+        .interval = 48, .window = discovery ? 48 : 24,
+    };
+    int err = bt_le_scan_start(&param, NULL);
+    if (err && err != -EALREADY) {
+        atomic_set(&route_error, err);
+        return;
+    }
+    own_scan = !err;
+    scan_start = k_uptime_get_32();
+    scan_started = true;
+    atomic_set(&scanning, 1);
+}
+
 static void select_host(struct k_work *work) {
     ARG_UNUSED(work);
     int err = 0;
@@ -152,21 +168,7 @@ static void select_host(struct k_work *work) {
         bt_le_scan_cb_register(&scan_callbacks);
         callback_registered = true;
     }
-    if (!scan_started) {
-        const struct bt_le_scan_param param = {
-            .type = BT_LE_SCAN_TYPE_PASSIVE,
-            .interval = 48, .window = 24, /* 15 ms in each 30 ms interval */
-        };
-        err = bt_le_scan_start(&param, NULL);
-        /* An existing scan still delivers registered callbacks. */
-        if (err && err != -EALREADY) {
-            atomic_set(&route_error, err);
-        } else {
-            scan_start = k_uptime_get_32();
-            scan_started = true;
-            atomic_set(&scanning, 1);
-        }
-    }
+    if (!scan_started) start_scan(!velvet_target_ready());
     uint32_t now = k_uptime_get_32();
     bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
     enum velvet_route_step step = velvet_route_step(velvet_target_ready(), target, live,
@@ -182,6 +184,14 @@ static void select_host(struct k_work *work) {
             target = 1;
             err = settings_save_one("vroute/target", &target, sizeof(target));
             if (err) atomic_set(&route_error, err);
+        }
+        /* Listen continuously until first selection, then return to 50%
+         * scan duty for ESB coexistence. Never stop another owner's scan. */
+        if (own_scan && !bt_le_scan_stop()) {
+            own_scan = false;
+            scan_started = false;
+            atomic_set(&scanning, 0);
+            start_scan(false);
         }
         atomic_set(&ready, 1);
     }
