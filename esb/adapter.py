@@ -3,6 +3,7 @@ import hashlib
 import shutil
 import urllib.request
 
+HOST_ADDRESS = bytes.fromhex('CA 75 2E 91')
 HERE = Path(__file__).resolve().parent
 
 def swap(path, anchor, replacement):
@@ -99,8 +100,19 @@ def adapt(mode, module, app, cache=None):
         return;
     if (command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_INVOKE_BEHAVIOR)
         command.data.invoke_behavior.behavior_dev[sizeof(command.data.invoke_behavior.behavior_dev)-1] = 0;''')
-    if mode in ('nano','left'):
+    if mode in ('nano','left','host'):
         slots(src, cache)
+    if mode == 'host':
+        # Keep three wire entries (unused entries zero-filled), one actual receiver pipe.
+        swap(src/'hop_internal.h', '#define ESB_BEACON_PEER_COUNT DT_CHILD_NUM_STATUS_OKAY(DT_INST_CHILD(0, peripherals))',
+             '#define ESB_BEACON_PEER_COUNT 3')
+        swap(app/'include/zmk/split/central.h',
+             '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT MAX(BLE_PERIPHERAL_COUNT, WIRED_PERIPHERAL_COUNT)',
+             '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT 1')
+        for anchor, guard in [
+            ('        bool pressed = esb_keepalive_bitmap_get(target, position);', '        if (position >= 61) continue;'),
+            ('    uint32_t position = event->data.key_position_event.position;', '    if (event->data.key_position_event.position >= 61) return;')]:
+            swap(src/'central.c', anchor, guard + '\n' + anchor)
     if mode == 'nano':
         swap(src/'central.c', '        bool pressed = esb_keepalive_bitmap_get(target, position);',
              '        if (position >= 77 || (source == 2) != (position >= 61)) continue;\n'
@@ -114,6 +126,7 @@ def adapt(mode, module, app, cache=None):
         swap(src/'central.c','    if (esb_link_pipe_is_relay(source)) {','''    if (source == 2 && command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_RELAY_EVENT)
         return 0;
     if (esb_link_pipe_is_relay(source)) {''')
+    if mode in ('host', 'nano'):
         with (src/'central.c').open('a') as f:
             f.write('''
 #include <zmk_split_esb.h>
@@ -138,35 +151,13 @@ bool velvet_esb_connected(void);
 bool velvet_esb_connected(void) { return hop_link_acked(); }
 ''')
     if mode == 'left':
-        swap(app/'src/split/bluetooth/peripheral.c','    identity = velvet_left_identity();',
-             '    identity = velvet_left_identity();\n    if (identity == BT_ID_DEFAULT) return 0;')
-        anchor = '    if (!active_transport || !active_transport->api || !active_transport->api->report_event) {'
-        swap(app/'src/split/peripheral.c',anchor,'''    extern uint8_t velvet_left_identity(void);
-    extern int velvet_esb_report(const struct zmk_split_transport_peripheral_event *);
-    if (!velvet_left_identity()) return velvet_esb_report(event);
-''' + anchor)
-        swap(src/'esb_link.c', '        zmk_split_esb_timeslot_close_session();',
-             '        zmk_split_esb_timeslot_close_session();\n        atomic_set(&tail, atomic_get(&head));')
-        swap(src/'esb_link.c', '    int acquire_error = esb_link_hfclk_acquire();',
-             '    extern uint8_t velvet_left_identity(void);\n    if (velvet_left_identity()) return 0;\n'
-             '    int acquire_error = esb_link_hfclk_acquire();')
-        swap(src/'esb_peripheral.c', '        .available = true,', '        .available = false,')
-        swap(src/'esb_peripheral.c','    if (wire_relay_owns_pipe(pipe)) {','''    extern uint8_t velvet_left_identity(void);
-    if (velvet_left_identity()) return;
-    if (wire_relay_owns_pipe(pipe)) {''')
-        with (src/'esb_peripheral.c').open('a') as f:
-            f.write('''
-int velvet_esb_report(const struct zmk_split_transport_peripheral_event *event);
-int velvet_esb_report(const struct zmk_split_transport_peripheral_event *event) {
-    return esb_peripheral_report_event(event);
-}
-void velvet_esb_host(bool host);
-void velvet_esb_host(bool host) {
-    if (host) {
-        for (uint8_t i = 0; i < 61; i++) peripheral_note_key_event(i, false);
-    }
-    (void)esb_link_set_enabled(!host);
-}
-''')
-        swap(app/'src/split/bluetooth/peripheral.c','    /* Connected objects resume advertising in the standard recycled callback. */',
-             '    extern void velvet_esb_host(bool);\n    velvet_esb_host(identity != BT_ID_DEFAULT);')
+        # Immutable for this boot. Radio starts only after settings have selected a peer.
+        swap(src/'velvet_slot.inc', '    if (esb_init(&saved_radio)) return;',
+             '    extern bool velvet_target_ready(void);\n    if (!velvet_target_ready()) return;\n    if (esb_init(&saved_radio)) return;')
+        anchor = '    set_error = esb_set_base_address_0(base_address);'
+        swap(src/'esb_link.c', anchor,
+             '    extern uint8_t velvet_left_identity(void);\n'
+             '    static const uint8_t host_base[] = {' + ','.join(map(str, HOST_ADDRESS)) + '};\n'
+             '    const uint8_t *target_base = velvet_left_identity() ? host_base : base_address;\n'
+             '    set_error = esb_set_base_address_0(target_base);')
+        swap(src/'esb_link.c', 'esb_set_base_address_1(base_address)', 'esb_set_base_address_1(target_base)')

@@ -4,12 +4,18 @@
 
 | 设备 | Dongle 模式 | 独立模式 |
 | --- | --- | --- |
-| Velvet 左手 | ESB pipe 0 → Nano | 识别右手信标后，通过 BLE 身份 1 连接右手 |
-| Velvet 右手 | ESB pipe 1 → Nano | 作为 Velvet Pro 主机，通过 USB 或 BLE 连接电脑 |
+| Velvet 左手 | ESB pipe 0 → Nano | 识别右手 BLE 信标后，通过独立 ESB 地址的 pipe 0 连接右手 |
+| Velvet 右手 | ESB pipe 1 → Nano | 通过 ESB 接收左手，作为 Velvet Pro 通过 USB 或 BLE 连接电脑 |
 | Pad16 | ESB pipe 2 → Nano，键位 61–76 | 直接通过 USB 或 BLE 连接电脑 |
 | Nano K nRF52833 | ESB 接收，USB / BLE 主机输出，保留 DYA 和扫描仪广播配置 | 不参与独立模式 |
 
 沿用原有物理快捷键。右手先按最上排第一个键，再按最上排最后一个键，保持至少 2 秒后松开。Pad 先按左下角，再按第三行第三键，保持至少 2 秒后松开。Pad 的选择与 Velvet 独立。左手保留自动跟随逻辑，实际唤醒和切换时延待测。
+
+## 左手跟随
+
+右手独立模式持续发送专用 BLE 信标，按键和屏幕数据走 ESB。左手保存目标后重启，切换期间请松开按键。右手使用独立基地址 CA 75 2E 91，只启用左手 pipe 0。空余两个信标条目填零，保持与 Nano 相同的帧长度。左手重启后先使用保存的目标，睡眠中切换模式可能需要等信标重新识别。连续 6 秒收不到信标且失去右手 ESB 确认后回到 Nano。右手关机也可能触发回退。请避免在附近同时运行多套相同固件。
+
+已有配套 ESB Nano 和 Pad 的用户可仅更新左右手。旧版 BLE 分体用户仅测试独立模式也只需更新左右手，切回 Dongle 模式需要匹配的 ESB Nano。
 
 ## 构建与迁移
 
@@ -32,7 +38,7 @@
 
 - 原版 8 字节按键位图扩至 10 字节，覆盖 0–76，全套必须使用相同协议。Nano 的 ZMK 来源数组扩为 3，Pad 只占用 61–76。
 - Cormoran 的短事件用 12 字节名称上限和 24 字节数据上限，适配 48 字节载荷。保留 vldash、vlcat、vlthalf 和 vldack。ESB 模式关掉大包 DYA 分体 RPC 和跨设备矩阵诊断，主机本地 DYA 改键仍保留。Nano 保留本机 Watchdog、Studio 查询和卡死检测，关闭超出载荷限制的 Watchdog 分体 RPC。Pad 无屏，不下发屏幕事件。
-- 右手 Dongle 和 Pad Dongle 使用上游 NCS 依赖。Nano 和左手需要 BLE，另用兼容 Zephyr 4.1 的 SDC SDK 及 [MPSL 时隙辅助代码](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb)，仅引入校验过的 timeslot.c 和 timeslot.h。未采用该项目的 ESB 传输或跳频实现。Nano 跳过直接独占 RADIO 的开机能量扫描，保留历史掩码恢复和运行时信道评估。
+- 右手 Dongle 和 Pad Dongle 使用上游 NCS 依赖。Nano、左手和独立右手需要 BLE，另用兼容 Zephyr 4.1 的 SDC SDK 及 [MPSL 时隙辅助代码](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb)，仅引入校验过的 timeslot.c 和 timeslot.h。未采用该项目的 ESB 传输或跳频实现。Nano 和独立右手跳过直接独占 RADIO 的开机能量扫描，保留历史掩码恢复和运行时信道评估。
 - Nano 的 velvet_display 请求 08 01 保留前 48 字节。字节 51 是 0xE2 时，字节 48 的 bit 0、1、2 表示左、右、Pad 在线，49 为信道编号，50 为 epoch，52–54 为各自的有符号 RSSI。不要用旧 SMP 字段解释这些字节。
 
 主机测试直接引用适配后的上游 esb_wire.c、esb_keepalive.c、hop_policy.c。Actions 需核对实际链接占用、SDC 配置和双镜像边界。实机另需检查三端同时输入、按住时断电、休眠首键、右手切换后左手唤醒、屏幕主题、WPM、电量、扫描仪与 Cube，以及续航。

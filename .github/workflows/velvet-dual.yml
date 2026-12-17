@@ -27,8 +27,7 @@ jobs:
           /tmp/pad-policy
           python3 pad/dual/tests/test_package.py
           python3 pad/dual/tests/test_integration.py
-      - if: matrix.mode != 'host'
-        run: python3 esb/prepare.py manifest ${{ matrix.mode }}
+      - run: python3 esb/prepare.py manifest ${{ matrix.mode }}
       - run: west init -l config && west update --narrow && west zephyr-export
       - name: Install Velvet hooks
         run: |
@@ -36,12 +35,10 @@ jobs:
           python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
           python3 velvet/dual/patch_zmk.py dependencies/zmk/app
           python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
-      - if: matrix.mode != 'host'
-        run: python3 esb/prepare.py install ${{ matrix.mode }}
+      - run: python3 esb/prepare.py install ${{ matrix.mode }}
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
-      - if: matrix.mode != 'host'
-        run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*_dongle/zephyr/.config
+      - run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
         run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
       - uses: actions/upload-artifact@v4

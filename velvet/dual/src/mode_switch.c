@@ -106,8 +106,10 @@ static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     if (req->payload.bytes[1] == 2) schedule_action(1);
     memset(response, 0, sizeof(response)); response[0] = 1;
 #if CONFIG_VELVET_DUAL_SLOT == 1
-    extern void velvet_host_link_status(uint8_t *out);
-    velvet_host_link_status(response + 12);
+    extern void velvet_esb_diagnostics(uint8_t *out);
+    uint8_t status[7] = {0};
+    velvet_esb_diagnostics(status);
+    memcpy(response + 12, status, 4);
 #endif
     response[1] = CONFIG_VELVET_DUAL_SLOT;
     response[2] = velvet_read_mode((const void *)VELVET_MODE_JOURNAL, VELVET_PAGE_SIZE / 4);

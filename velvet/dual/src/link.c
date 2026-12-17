@@ -15,7 +15,7 @@ LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
  * even while the ordinary HID advertising set is connected to a computer. */
 static struct bt_le_ext_adv *beacon;
 static bool beacon_running;
-extern int velvet_host_transport_start(void);
+
 static const struct bt_data beacon_data[] = {
     BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_HOST_BEACON_UUID),
 };
@@ -23,7 +23,6 @@ static void beacon_tick(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(beacon_work, beacon_tick);
 static void beacon_tick(struct k_work *work) {
     ARG_UNUSED(work);
-    int scan_err = velvet_host_transport_start();
     int err = 0;
     if (!beacon) {
         const struct bt_le_adv_param param = {
@@ -38,7 +37,7 @@ static void beacon_tick(struct k_work *work) {
         if (!err || err == -EALREADY) beacon_running = true;
     }
     if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
-    if (!beacon_running || scan_err) k_work_reschedule(&beacon_work, K_SECONDS(1));
+    if (!beacon_running) k_work_reschedule(&beacon_work, K_SECONDS(1));
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
@@ -52,17 +51,37 @@ void velvet_link_start(void) {
 }
 #else
 #include <zephyr/sys/atomic.h>
-#include <zmk/split/bluetooth/peripheral.h>
+#include <zephyr/init.h>
+#include <zephyr/settings/settings.h>
+#include <zephyr/sys/reboot.h>
 
-static uint8_t host_identity;
-static atomic_t seen, last_seen;
-static struct k_spinlock peer_lock;
-static bt_addr_le_t known_host;
-static bool scan_started, callback_registered, identity_ready;
-
-static void remember_host(const struct bt_bond_info *info, void *user_data) {
-    bt_addr_le_copy(user_data, &info->addr);
+/* The left uses BLE only to listen for the right's nonconnectable beacon.
+ * Bring up the observer before main loads Bluetooth settings. */
+static int observer_init(void) {
+    int err = bt_enable(NULL);
+    return err == -EALREADY ? 0 : err;
 }
+SYS_INIT(observer_init, APPLICATION, 90);
+
+static atomic_t seen, last_seen, ready;
+static uint8_t target;
+static uint32_t scan_start;
+static bool scan_started, callback_registered;
+extern bool velvet_esb_connected(void);
+
+static int load_target(const char *name, size_t len, settings_read_cb read_cb, void *arg) {
+    if (strcmp(name, "target")) return -ENOENT;
+    uint8_t value;
+    if (len != 1 || read_cb(arg, &value, 1) != 1 || value > 1) return -EINVAL;
+    if (!atomic_get(&ready)) target = value;
+    return 0;
+}
+SETTINGS_STATIC_HANDLER_DEFINE(velvet_route, "vroute", NULL, load_target, NULL, NULL);
+
+bool velvet_target_ready(void) { return atomic_get(&ready) != 0; }
+__attribute__((used, noinline))
+uint8_t velvet_left_identity(void) { return target; }
+
 static bool match_beacon(struct bt_data *data, void *user_data) {
     const uint8_t uuid[] = {VELVET_HOST_BEACON_UUID};
     if ((data->type == BT_DATA_UUID128_ALL || data->type == BT_DATA_UUID128_SOME) &&
@@ -82,11 +101,6 @@ static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_si
     struct net_buf_simple copy = *data;
     bt_data_parse(&copy, match_beacon, &match);
     if (!match) return;
-    k_spinlock_key_t key = k_spin_lock(&peer_lock);
-    bool allowed = bt_addr_le_eq(&known_host, BT_ADDR_LE_NONE) ||
-                   bt_addr_le_eq(info->addr, &known_host);
-    k_spin_unlock(&peer_lock, key);
-    if (!allowed) return;
     atomic_set(&last_seen, k_uptime_get_32());
     atomic_set(&seen, 1);
 }
@@ -96,22 +110,6 @@ K_WORK_DELAYABLE_DEFINE(select_work, select_host);
 static void select_host(struct k_work *work) {
     ARG_UNUSED(work);
     int err = 0;
-    if (!identity_ready) {
-        size_t count = 0;
-        bt_id_get(NULL, &count);
-        int id = count >= 2 ? 1 : bt_id_create(NULL, NULL);
-        if (id != 1) {
-            LOG_WRN("Left host identity retry (%d)", id);
-            goto retry;
-        }
-        host_identity = 1;
-        identity_ready = true;
-    }
-    bt_addr_le_t peer = bt_addr_le_none;
-    bt_foreach_bond(host_identity, remember_host, &peer);
-    k_spinlock_key_t key = k_spin_lock(&peer_lock);
-    bt_addr_le_copy(&known_host, &peer);
-    k_spin_unlock(&peer_lock, key);
     if (!callback_registered) {
         bt_le_scan_cb_register(&scan_callbacks);
         callback_registered = true;
@@ -127,22 +125,25 @@ static void select_host(struct k_work *work) {
             LOG_WRN("Left host scan retry (%d)", err);
             goto retry;
         }
+        scan_start = k_uptime_get_32();
         scan_started = true;
     }
-    unsigned current = velvet_left_identity() == host_identity ? 1 : 0;
-    bool live = velvet_host_live(atomic_get(&seen) != 0,
-                                (uint32_t)atomic_get(&last_seen), k_uptime_get_32());
-    unsigned next = velvet_choose_host(current, live, zmk_split_bt_peripheral_is_connected());
-    if (next != current) {
-        err = velvet_left_select_identity(next ? host_identity : BT_ID_DEFAULT);
-        if (err) LOG_WRN("Left host selection retry (%d)", err);
+    uint32_t now = k_uptime_get_32();
+    bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
+    /* Give the observer a full lease after cold boot and deep sleep. */
+    if (target && (uint32_t)(now - scan_start) < VELVET_HOST_LEASE_MS) goto retry;
+    uint8_t next = velvet_choose_host(target, live, velvet_esb_connected());
+    if (next != target) {
+        err = settings_save_one("vroute/target", &next, sizeof(next));
+        if (!err) sys_reboot(SYS_REBOOT_COLD);
+        LOG_WRN("Left ESB target save failed (%d)", err);
     }
 retry:
     k_work_reschedule(&select_work, K_MSEC(500));
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
-    bt_addr_le_copy(&known_host, BT_ADDR_LE_NONE);
+    atomic_set(&ready, 1);
     k_work_schedule(&select_work, K_NO_WAIT);
 }
 #endif

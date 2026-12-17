@@ -1,6 +1,6 @@
-"""Run inside a disposable Actions checkout, only for the four radio targets."""
+"""Run inside a disposable Actions checkout, only for the five radio targets."""
 from pathlib import Path
-from adapter import adapt
+from adapter import adapt, HOST_ADDRESS
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -24,7 +24,7 @@ PROJECTS = """    - name: zmk-feature-split-esb
       revision: ncs-v3.1.1
       path: modules/crypto/mbedtls
 """
-IDS = {'left': 0, 'dongle': 1, 'pad': 2, 'nano': 0}
+IDS = {'host': 0, 'left': 0, 'dongle': 1, 'pad': 2, 'nano': 0}
 
 def replace(path, old, new):
     source = path.read_text()
@@ -50,14 +50,21 @@ def install(mode):
     adapt(mode, root / 'zmk-feature-split-esb', app)
     overlay = (HERE / 'radio.overlay').read_text()
     conf = (HERE / 'radio.conf').read_text()
-    if mode != 'nano':
+    if mode not in ('nano', 'host'):
         overlay += '/ { chosen { zmk,esb-self = &velvet_esb_' + mode + '; }; };\n'
-    if mode in ('nano', 'left'):
+    if mode in ('nano', 'left', 'host'):
         conf += (HERE / 'coexist.conf').read_text()
         overlay += '\n&bt_hci_controller { compatible = "nordic,bt-hci-sdc"; status = "okay"; };\n'
     else:
         conf += 'CONFIG_ZMK_BLE=n\n'
-    conf += 'CONFIG_ZMK_SPLIT_BLE=' + ('y' if mode == 'left' else 'n') + '\n'
+    conf += 'CONFIG_ZMK_SPLIT_BLE=n\n'
+    if mode == 'host':
+        # Only the left is allowed on Velvet Pro. Keep pipe zero and its prefix.
+        start = overlay.index('            velvet_esb_dongle:')
+        end = overlay.index('\n        };', start)
+        overlay = overlay[:start] + overlay[end+1:]
+        assert overlay.count('pipe =') == 1 and overlay.count('[4D B6 73 DA]') == 1
+        overlay = overlay.replace('[4D B6 73 DA]', '[' + HOST_ADDRESS.hex(' ') + ']')
     if mode == 'nano':
         conf += 'CONFIG_ZMK_BATTERY_REPORTING=y\nCONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
     if mode == 'pad':
@@ -75,7 +82,7 @@ def install(mode):
         if mode == 'left':
             path = Path('velvet/dual/build-selected.yaml')
             replace(path, '-DEXTRA_CONF_FILE=', f'-DEXTRA_DTC_OVERLAY_FILE={dts.resolve()} -DEXTRA_CONF_FILE=')
-    if mode != 'pad':
+    if mode not in ('pad', 'host'):
         build = Path('build.yaml' if mode == 'nano' else 'velvet/dual/build-selected.yaml')
         replace(build, '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256',
                 '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=24')
@@ -90,17 +97,20 @@ def verify(mode, path):
                 'CONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=24','CONFIG_ESB_TX_FIFO_SIZE=8']
     dts = Path(path).with_name('zephyr.dts').read_text()
     assert 'zmk,split-esb' in dts
-    if mode != 'nano':
+    if mode not in ('nano', 'host'):
         assert 'zmk,esb-self' in dts and 'velvet_esb_'+mode in dts
         expected.append('CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_TRANSPORT_ESB=y')
-    if mode in ('left','nano'):
+    if mode in ('left','nano','host'):
         expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ESB_DYNAMIC_INTERRUPTS=y']
     if mode == 'nano':
         if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
             raise ValueError('Watchdog split RPC exceeds the ESB frame')
         expected += ['CONFIG_ZMK_BATTERY_REPORTING=y', 'CONFIG_ZMK_WATCHDOG=y', 'CONFIG_ZMK_WATCHDOG_STUDIO_RPC=y',
                      'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y', 'CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
-    if ('CONFIG_ZMK_SPLIT_BLE=y' in cfg) != (mode == 'left'):
+    if mode == 'host':
+        expected += ['CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_ZMK_BLE=y', 'CONFIG_BT_EXT_ADV=y']
+        assert 'velvet_esb_left' in dts and 'velvet_esb_pad' not in dts and 'velvet_esb_dongle' not in dts
+    if 'CONFIG_ZMK_SPLIT_BLE=y' in cfg:
         raise ValueError('Unexpected BLE split role')
     for setting in expected:
         if setting not in cfg:

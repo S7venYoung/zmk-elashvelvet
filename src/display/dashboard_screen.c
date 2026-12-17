@@ -109,10 +109,6 @@ static bool panel_connected(void) {
 #else
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  extern bool velvet_esb_connected(void);
-#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
- extern uint8_t velvet_left_identity(void);
- if (velvet_left_identity()) return zmk_split_bt_peripheral_is_connected();
-#endif
  return velvet_esb_connected();
 #else
  return zmk_split_bt_peripheral_is_connected();

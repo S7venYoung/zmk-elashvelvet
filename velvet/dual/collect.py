@@ -31,8 +31,8 @@ def collect(mode, build, output):
         start, limit = (LAYOUT[f"SLOT_{'B' if slot else 'A'}_{k}"] for k in ("START", "LIMIT"))
         if slot:
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
-                         "CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=1",
-                         "CONFIG_BT_MAX_PAIRED=6", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2"]
+                         "CONFIG_ZMK_SPLIT_ESB=y",
+                         "CONFIG_BT_MAX_PAIRED=5", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2"]
             for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
                             "RUNTIME_TAPDANCE_STUDIO_RPC", "RUNTIME_MACRO_STUDIO_RPC",
                             "RUNTIME_COMBO_STUDIO_RPC", "DEVICE_INFO_STUDIO_RPC",
@@ -55,7 +55,7 @@ def collect(mode, build, output):
             assert len(positions) == layout.count("&key_physical_attrs") == 61
             assert "pad_fn {" not in dts
     symbols = (src / "zmk.map").read_text()
-    required_symbols = ["velvet_left_select_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
+    required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
     for name in required_symbols:

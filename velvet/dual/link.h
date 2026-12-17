@@ -7,11 +7,9 @@
 static inline bool velvet_legacy_host_name(const char *name) {
     return name && strcmp(name, "Velvet46 Right") == 0;
 }
-/* Discovery only: the actual split GATT service remains the ZMK service. */
+/* Discovery only. Key traffic uses ESB. */
 #define VELVET_HOST_BEACON_UUID \
-    0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0x01
-#define VELVET_LEFT_HOST_UUID \
-    0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0x02
+    0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0xe1
 #define VELVET_HOST_LEASE_MS 6000u
 static inline bool velvet_host_live(bool seen, uint32_t last, uint32_t now) {
     return seen && (uint32_t)(now - last) < VELVET_HOST_LEASE_MS;
@@ -23,4 +21,4 @@ static inline unsigned velvet_choose_host(unsigned current, bool live, bool conn
 }
 void velvet_link_start(void);
 uint8_t velvet_left_identity(void);
-int velvet_left_select_identity(uint8_t identity);
+bool velvet_target_ready(void);

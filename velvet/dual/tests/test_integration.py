@@ -33,15 +33,8 @@ def test_patch_contract(app):
         assert once == {path: (copy / path).read_text() for path in paths}
         assert "velvet_link_start" in once["src/main.c"]
         assert "velvet_dual_matrix_event" in once["src/physical_layouts.c"]
-        assert "velvet_left_select_identity" in once["src/split/bluetooth/peripheral.c"]
-        assert "VELVET_HOST_DISCOVERY" in once["src/split/bluetooth/central.c"]
-        assert "VELVET_DISCOVERY_UUID" in once["src/split/bluetooth/central.c"]
-        central = once["src/split/bluetooth/central.c"]
-        assert "active_transport = &bt_central;" in central
-        assert "is_scanning = false; /* VELVET_SCAN_ROLLBACK */" in central
-        assert "velvet_host_link_status" in central
-        # Velvet's host UUID is not the Pad split UUID and cannot discover Pad.
-        assert "0x11, 0x6e, 0x40, 0x02" in once["src/split/bluetooth/central.c"]
+        for name in paths[2:]:
+            assert once[name] == originals[name]
     assert {path: (app / path).read_text() for path in paths} == originals
 
 
@@ -134,4 +127,4 @@ if __name__ == "__main__":
     test_host_keymap()
     if len(sys.argv) > 1:
         test_patch_contract(Path(sys.argv[1]))
-    print("Velvet integration: Pad isolation, CMake argv paths, patch anchors, host UUID and idempotence passed")
+    print("Velvet integration: Pad isolation, CMake argv paths, patch anchors, BLE split isolation and idempotence passed")
