@@ -57,15 +57,25 @@ void velvet_link_start(void) {
 
 /* The left uses BLE only to listen for the right's nonconnectable beacon.
  * Bring up the observer before main loads Bluetooth settings. */
+static atomic_t reports, matches, route_error, loaded;
 static int observer_init(void) {
     int err = bt_enable(NULL);
+    if (err && err != -EALREADY) atomic_set(&route_error, err);
     return err == -EALREADY ? 0 : err;
 }
 SYS_INIT(observer_init, APPLICATION, 90);
 
 static atomic_t seen, last_seen, ready;
 static uint8_t target;
-static uint32_t scan_start;
+static uint32_t scan_start, discovery_start;
+static atomic_t scanning, radio_started;
+extern int esb_link_set_enabled(bool enabled);
+uint32_t velvet_route_diag(void) {
+    unsigned flags = atomic_get(&scanning) | (atomic_get(&loaded) << 1) |
+                     (atomic_get(&radio_started) << 2) | (target << 3);
+    return velvet_pack_route(atomic_get(&reports), atomic_get(&matches), flags,
+                             atomic_get(&route_error));
+}
 static bool scan_started, callback_registered;
 extern bool velvet_esb_connected(void);
 
@@ -73,7 +83,10 @@ static int load_target(const char *name, size_t len, settings_read_cb read_cb, v
     if (strcmp(name, "target")) return -ENOENT;
     uint8_t value;
     if (len != 1 || read_cb(arg, &value, 1) != 1 || value > 1) return -EINVAL;
-    if (!atomic_get(&ready)) target = value;
+    if (!atomic_get(&ready)) {
+        target = value;
+        atomic_set(&loaded, 1);
+    }
     return 0;
 }
 SETTINGS_STATIC_HANDLER_DEFINE(velvet_route, "vroute", NULL, load_target, NULL, NULL);
@@ -96,11 +109,14 @@ static bool match_beacon(struct bt_data *data, void *user_data) {
     return true;
 }
 static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
+    ARG_UNUSED(info);
+    atomic_inc(&reports);
     bool match = false;
     /* bt_data_parse consumes the buffer. Never mutate another listener's view. */
     struct net_buf_simple copy = *data;
     bt_data_parse(&copy, match_beacon, &match);
     if (!match) return;
+    atomic_inc(&matches);
     atomic_set(&last_seen, k_uptime_get_32());
     atomic_set(&seen, 1);
 }
@@ -122,28 +138,51 @@ static void select_host(struct k_work *work) {
         err = bt_le_scan_start(&param, NULL);
         /* An existing scan still delivers registered callbacks. */
         if (err && err != -EALREADY) {
-            LOG_WRN("Left host scan retry (%d)", err);
-            goto retry;
+            atomic_set(&route_error, err);
+        } else {
+            scan_start = k_uptime_get_32();
+            scan_started = true;
+            atomic_set(&scanning, 1);
         }
-        scan_start = k_uptime_get_32();
-        scan_started = true;
     }
     uint32_t now = k_uptime_get_32();
     bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
-    /* Give the observer a full lease after cold boot and deep sleep. */
-    if (target && (uint32_t)(now - scan_start) < VELVET_HOST_LEASE_MS) goto retry;
-    uint8_t next = velvet_choose_host(target, live, velvet_esb_connected());
-    if (next != target) {
+    enum velvet_route_step step = velvet_route_step(velvet_target_ready(), target, live,
+        scan_started, velvet_target_ready() && velvet_esb_connected(),
+        now - discovery_start, now - scan_start);
+    if (!velvet_target_ready()) {
+        /* The startup scan owns the radio. No keys can go to the previous peer. */
+        if (step == ROUTE_WAIT) {
+            k_work_reschedule(&select_work, K_MSEC(100));
+            return;
+        }
+        if (step == ROUTE_START_HOST) {
+            target = 1;
+            err = settings_save_one("vroute/target", &target, sizeof(target));
+            if (err) atomic_set(&route_error, err);
+        }
+        atomic_set(&ready, 1);
+    }
+    if (!atomic_get(&radio_started)) {
+        err = esb_link_set_enabled(true);
+        if (err) {
+            atomic_set(&route_error, err);
+            goto retry;
+        }
+        atomic_set(&radio_started, 1);
+    }
+    if (step == ROUTE_REBOOT) {
+        uint8_t next = !target;
         err = settings_save_one("vroute/target", &next, sizeof(next));
         if (!err) sys_reboot(SYS_REBOOT_COLD);
-        LOG_WRN("Left ESB target save failed (%d)", err);
+        atomic_set(&route_error, err);
     }
 retry:
     k_work_reschedule(&select_work, K_MSEC(500));
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
-    atomic_set(&ready, 1);
+    discovery_start = k_uptime_get_32();
     k_work_schedule(&select_work, K_NO_WAIT);
 }
 #endif

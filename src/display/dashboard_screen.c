@@ -200,6 +200,13 @@ static void publish_display_ack(struct k_work *work) {
  dash_ack_encode(event.data.relay_event.event_data,IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT)?0:1,
                  selected,connected,fresh,(uint32_t)atomic_get(&received_count),
                  (uint32_t)atomic_get(&drawn_count));
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+ /* Diagnostic left only: preserve the ACK format, alternate with real draw count. */
+ static bool route_sample;
+ extern uint32_t velvet_route_diag(void);
+ route_sample = !route_sample;
+ if(route_sample) dash_debug_put32(event.data.relay_event.event_data+8,velvet_route_diag());
+#endif
  (void)zmk_split_peripheral_report_event(&event);
  k_work_reschedule(&display_ack_work,K_SECONDS(2));
 }

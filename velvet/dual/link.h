@@ -10,6 +10,7 @@ static inline bool velvet_legacy_host_name(const char *name) {
 /* Discovery only. Key traffic uses ESB. */
 #define VELVET_HOST_BEACON_UUID \
     0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0xe1
+#define VELVET_DISCOVERY_MS 1200u
 #define VELVET_HOST_LEASE_MS 6000u
 static inline bool velvet_host_live(bool seen, uint32_t last, uint32_t now) {
     return seen && (uint32_t)(now - last) < VELVET_HOST_LEASE_MS;
@@ -22,3 +23,23 @@ static inline unsigned velvet_choose_host(unsigned current, bool live, bool conn
 void velvet_link_start(void);
 uint8_t velvet_left_identity(void);
 bool velvet_target_ready(void);
+uint32_t velvet_route_diag(void);
+static inline uint32_t velvet_pack_route(unsigned reports, unsigned matches,
+                                         unsigned flags, int error) {
+    return 0xe1000000u | ((flags & 15u) << 20) |
+           ((matches > 15 ? 15 : matches) << 16) |
+           ((reports > 255 ? 255 : reports) << 8) | (uint8_t)error;
+}
+
+/* A fresh boot can change the address before the first session, whereas a
+ * live session must finish via a reboot to avoid replaying queued events. */
+enum velvet_route_step { ROUTE_WAIT, ROUTE_START, ROUTE_START_HOST, ROUTE_REBOOT };
+static inline enum velvet_route_step velvet_route_step(bool ready, bool target,
+        bool live, bool scanning, bool connected, uint32_t boot_ms, uint32_t scan_ms) {
+    if (!ready) {
+        if (live) return target ? ROUTE_START : ROUTE_START_HOST;
+        return boot_ms < VELVET_DISCOVERY_MS ? ROUTE_WAIT : ROUTE_START;
+    }
+    if (!scanning || (target && scan_ms < VELVET_HOST_LEASE_MS)) return ROUTE_WAIT;
+    return velvet_choose_host(target, live, connected) != target ? ROUTE_REBOOT : ROUTE_WAIT;
+}

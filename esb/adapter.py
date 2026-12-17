@@ -151,9 +151,14 @@ bool velvet_esb_connected(void);
 bool velvet_esb_connected(void) { return hop_link_acked(); }
 ''')
     if mode == 'left':
-        # Immutable for this boot. Radio starts only after settings have selected a peer.
-        swap(src/'velvet_slot.inc', '    if (esb_init(&saved_radio)) return;',
-             '    extern bool velvet_target_ready(void);\n    if (!velvet_target_ready()) return;\n    if (esb_init(&saved_radio)) return;')
+        # The old guard only skipped esb_init inside an already granted radio slot.
+        # Hold both the initial session and any early ZMK enable until discovery.
+        swap(src/'esb_link.c',
+             '    zmk_split_esb_timeslot_init(ownership);\n    zmk_split_esb_timeslot_open_session();\n    hop_start();',
+             '    zmk_split_esb_timeslot_init(ownership);')
+        swap(src/'esb_link.c', '    if (atomic_get(&link_ready) == 0) {',
+             '    extern bool velvet_target_ready(void);\n'
+             '    if (!velvet_target_ready() || atomic_get(&link_ready) == 0) {')
         anchor = '    set_error = esb_set_base_address_0(base_address);'
         swap(src/'esb_link.c', anchor,
              '    extern uint8_t velvet_left_identity(void);\n'
