@@ -28,6 +28,9 @@ def slots(src, cache, mode):
     for key, value in [('REQUEST_TIMEOUT_US',1000000),('LENGTH_US',length),
                        ('EXT_MARGIN_MARGIN',length*2//5),('REQ_EARLIEST_MARGIN',length//5)]:
         swap(src/'timeslot.c', 'CONFIG_ZMK_SPLIT_ESB_TIMESLOT_'+key, str(value))
+    if mode in ('host', 'left'):
+        swap(src/'timeslot.c', 'MPSL_TIMESLOT_HFCLK_CFG_NO_GUARANTEE',
+             'MPSL_TIMESLOT_HFCLK_CFG_XTAL_GUARANTEED')
     shutil.copyfile(HERE/'slot.inc', src/'velvet_slot.inc')
     (src.parent/'modules/modules.cmake').write_text('# SDK already patched for SDC\n')
     with (src.parent/'CMakeLists.txt').open('a') as f:
@@ -101,16 +104,13 @@ extern bool velvet_scan_gap_allowed(void);""")
                     return &signal_callback_return_param;
                 }
 """ + anchor)
-    anchor = '                    err = mpsl_timeslot_request(session_id, &timeslot_request_earliest);'
-    swap(ts, anchor, """                    if (atomic_set(&scan_pause, 0)) k_sleep(K_MSEC(35));
-                    if (!m_sess_open) break;
-""" + anchor)
     with (src/'esb_link.c').open('a') as out:
         out.write("""
 bool velvet_scan_gap_allowed(void);
 bool velvet_scan_gap_allowed(void) {
     extern uint8_t velvet_left_identity(void);
-    return !velvet_left_identity() && velvet_slot_active() &&
+    extern bool velvet_esb_connected(void);
+    return (!velvet_left_identity() || !velvet_esb_connected()) && velvet_slot_active() &&
            atomic_get(&head) == atomic_get(&tail) && esb_is_idle();
 }
 """)
@@ -155,21 +155,22 @@ def adapt(mode, module, app, cache=None):
         command.data.invoke_behavior.behavior_dev[sizeof(command.data.invoke_behavior.behavior_dev)-1] = 0;''')
     if mode in ('nano','left','host'):
         slots(src, cache, mode)
+    if mode in ('left', 'host'):
+        from shared_radio import repair_session
+        repair_session(src/'timeslot.c', mode == 'left')
     if mode == 'host':
-        # In the opt-in diagnostic build, defer both init and ZMK's early enable.
+        # Start exactly once after BT/settings initialization, not during SYS_INIT.
         swap(src/'esb_link.c',
              '    zmk_split_esb_timeslot_init(ownership);\n    zmk_split_esb_timeslot_open_session();\n    hop_start();',
-             """    zmk_split_esb_timeslot_init(ownership);
-#if !IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
-    zmk_split_esb_timeslot_open_session();
-    hop_start();
-#endif""")
+             '    zmk_split_esb_timeslot_init(ownership);')
         swap(src/'esb_link.c', '    if (atomic_get(&link_ready) == 0) {',
-             """#if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
-    extern bool velvet_host_esb_allowed(void);
+             """    extern bool velvet_host_esb_allowed(void);
     if (!velvet_host_esb_allowed()) return 0;
-#endif
     if (atomic_get(&link_ready) == 0) {""")
+        swap(src/'esb_link.c', '            drained++;',
+             '            drained++;\n            atomic_inc(&velvet_rx_count);')
+        swap(src/'esb_link.c', 'static void on_esb_event(const struct esb_evt *event) {',
+             'static atomic_t velvet_rx_count;\nstatic void on_esb_event(const struct esb_evt *event) {')
         # Keep three wire entries (unused entries zero-filled), one actual receiver pipe.
         swap(src/'hop_internal.h', '#define ESB_BEACON_PEER_COUNT DT_CHILD_NUM_STATUS_OKAY(DT_INST_CHILD(0, peripherals))',
              '#define ESB_BEACON_PEER_COUNT 3')

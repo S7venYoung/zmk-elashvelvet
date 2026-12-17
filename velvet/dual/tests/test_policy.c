@@ -41,6 +41,11 @@ int main(void) {
     velvet_chord_event(&chord, 1, false, 2300, &switched);
     velvet_chord_event(&chord, 5, false, 2400, &switched);
     velvet_chord_event(&chord, 0, false, 2500, &switched); assert(!switched);
+    assert(velvet_need_scan(false,1,false,0));
+    assert(velvet_need_scan(true,0,true,10000));
+    assert(!velvet_need_scan(true,1,false,2499));
+    assert(velvet_need_scan(true,1,false,2500));
+    assert(!velvet_need_scan(true,1,true,5000));
     assert(velvet_choose_host(0, false, true) == 0);
     assert(velvet_choose_host(0, true, true) == 1); /* leave Nano for right */
     assert(velvet_choose_host(1, false, true) == 1); /* packet loss is not a mode switch */

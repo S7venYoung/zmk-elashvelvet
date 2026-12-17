@@ -1,6 +1,6 @@
 """Run inside a disposable Actions checkout, only for the five radio targets."""
 from pathlib import Path
-from shared_radio import patch_radio
+from shared_radio import patch_radio, preserve_host_reply
 from adapter import adapt, HOST_ADDRESS
 import sys
 
@@ -63,6 +63,7 @@ def install(mode):
         conf += 'CONFIG_ZMK_BLE=n\n'
     conf += 'CONFIG_ZMK_SPLIT_BLE=n\n'
     if mode == 'host':
+        preserve_host_reply(root / 'nrf/subsys/esb/esb.c')
         # Only the left is allowed on Velvet Pro. Keep pipe zero and its prefix.
         start = overlay.index('            velvet_esb_dongle:')
         end = overlay.index('\n        };', start)

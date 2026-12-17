@@ -34,3 +34,64 @@ def patch_radio(driver, timeslot):
             raise ValueError(f'Missing ESB interrupt: {irq}')
     driver.write_text(sdk)
     timeslot.write_text(ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
+
+
+def preserve_host_reply(driver):
+    """The host has exactly one PRX pipe. Carry its unsent ACK across BLE slots."""
+    sdk = driver.read_text()
+    def replace_once(old, new):
+        nonlocal sdk
+        if sdk.count(old) != 1:
+            raise ValueError(f'Unexpected PRX source: {old}')
+        sdk = sdk.replace(old, new)
+    # The SDK retains an already transmitted head for duplicates. Do not
+    # enqueue that head again as a new command. damex queues one successor
+    # per ACK request. Store payload bytes, never pointers into reset FIFOs.
+    replace_once('static void initialize_fifos(void)', '''static struct esb_payload velvet_pending;
+static bool velvet_pending_valid;
+
+static void initialize_fifos(void)''')
+    replace_once('void esb_disable(void)\n{', '''void esb_disable(void)
+{
+    if (esb_initialized && esb_cfg.mode == ESB_MODE_PRX) {
+        struct payload_wrap *next = ack_pl_wrap_pipe[0];
+        if (next && rx_pipe_info[0].ack_payload) next = next->p_next;
+        velvet_pending_valid = next != NULL;
+        if (next) velvet_pending = *next->p_payload;
+    }''')
+    replace_once('\tesb_initialized = true;', '''    esb_initialized = true;
+    if (velvet_pending_valid && esb_cfg.mode == ESB_MODE_PRX &&
+        esb_write_payload(&velvet_pending) == 0) velvet_pending_valid = false;''')
+    driver.write_text(sdk)
+
+
+def repair_session(timeslot, left):
+    """Serialize open -> request, including retries, on the MPSL worker."""
+    from pathlib import Path
+    ts = timeslot.read_text()
+    start = ts.index('static void mpsl_nonpreemptible_thread(void) {')
+    end = ts.index('void zmk_split_esb_timeslot_close_session(void)', start)
+    worker = Path(__file__).with_name('session.inc').read_text()
+    if left:
+        worker = '#define VELVET_LEFT_DISCOVERY 1\n' + worker
+    worker += """
+static void mpsl_nonpreemptible_thread(void) {
+    enum mpsl_timeslot_call call;
+    for (;;) {
+        if (!k_msgq_get(&mpsl_api_msgq, &call, K_FOREVER)) velvet_session_step(call);
+    }
+}
+
+"""
+    ts = ts[:start] + worker + ts[end:]
+    # Only public open/close operations change the desired state. A worker
+    # retry queued during close must not accidentally turn the session on.
+    i = ts.index('    if (call == REQ_OPEN_SESSION)')
+    j = ts.index('    enum mpsl_timeslot_call api_call', i)
+    ts = ts[:i] + ts[j:]
+    original = '    schedule_request(REQ_OPEN_SESSION);\n    schedule_request(REQ_MAKE_REQUEST);'
+    if ts.count(original) != 1 or ts.count('    schedule_request(REQ_CLOSE_SESSION);') != 1:
+        raise ValueError('Unexpected MPSL session lifecycle')
+    ts = ts.replace(original, '    if (m_sess_open) return;\n    m_sess_open = true;\n    schedule_request(REQ_OPEN_SESSION);')
+    timeslot.write_text(ts.replace('    schedule_request(REQ_CLOSE_SESSION);',
+                                  '    m_sess_open = false;\n    schedule_request(REQ_CLOSE_SESSION);'))

@@ -31,6 +31,12 @@ static inline uint32_t velvet_pack_route(unsigned reports, unsigned matches,
            ((reports > 255 ? 255 : reports) << 8) | (uint8_t)error;
 }
 
+/* Give a new right-host route time for a complete ten-channel sweep
+ * before passive scanning competes for RADIO again. */
+static inline bool velvet_need_scan(bool ready, bool target, bool connected, uint32_t elapsed) {
+    return !ready || !target || (!connected && elapsed >= 2500u);
+}
+
 /* A fresh boot can change the address before the first session, whereas a
  * live session must finish via a reboot to avoid replaying queued events. */
 enum velvet_route_step { ROUTE_WAIT, ROUTE_START, ROUTE_START_HOST, ROUTE_REBOOT };

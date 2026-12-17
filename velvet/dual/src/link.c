@@ -11,7 +11,6 @@ LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
 
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
 #include <zmk/ble.h>
-#if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
 #include <zephyr/sys/atomic.h>
 static atomic_t esb_allowed;
 bool velvet_host_esb_allowed(void);
@@ -24,7 +23,6 @@ static void start_esb(struct k_work *work) {
     atomic_set(&esb_allowed, 1);
     if (esb_link_set_enabled(true)) k_work_reschedule(&start_esb_work, K_SECONDS(1));
 }
-#endif
 /* A separate nonconnectable legacy packet lets the left find this host
  * even while the ordinary HID advertising set is connected to a computer. */
 static struct bt_le_ext_adv *beacon;
@@ -66,6 +64,7 @@ void velvet_link_start(void) {
     k_work_schedule(&start_esb_work, K_SECONDS(50));
 #else
     k_work_schedule(&beacon_work, K_NO_WAIT);
+    k_work_schedule(&start_esb_work, K_MSEC(150));
 #endif
 }
 #else
@@ -86,7 +85,7 @@ SYS_INIT(observer_init, APPLICATION, 90);
 
 static atomic_t seen, last_seen, ready;
 static uint8_t target;
-static uint32_t scan_start, discovery_start;
+static uint32_t scan_start, discovery_start, radio_start;
 static atomic_t scanning, radio_started;
 extern int esb_link_set_enabled(bool enabled);
 uint32_t velvet_route_diag(void) {
@@ -161,6 +160,12 @@ static void start_scan(bool discovery) {
     atomic_set(&scanning, 1);
 }
 
+static void stop_own_scan(void) {
+    if (!own_scan || bt_le_scan_stop()) return;
+    scan_started = own_scan = false;
+    atomic_set(&scanning, 0);
+}
+
 static void select_host(struct k_work *work) {
     ARG_UNUSED(work);
     int err = 0;
@@ -168,11 +173,17 @@ static void select_host(struct k_work *work) {
         bt_le_scan_cb_register(&scan_callbacks);
         callback_registered = true;
     }
-    if (!scan_started) start_scan(!velvet_target_ready());
+    bool ready_now = velvet_target_ready();
+    bool linked = ready_now && velvet_esb_connected();
+    if (velvet_need_scan(ready_now, target, linked, k_uptime_get_32() - radio_start)) {
+        if (!scan_started) start_scan(!ready_now);
+    } else {
+        stop_own_scan();
+    }
     uint32_t now = k_uptime_get_32();
     bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
     enum velvet_route_step step = velvet_route_step(velvet_target_ready(), target, live,
-        scan_started, velvet_target_ready() && velvet_esb_connected(),
+        scan_started, linked,
         now - discovery_start, now - scan_start);
     if (!velvet_target_ready()) {
         /* The startup scan owns the radio. No keys can go to the previous peer. */
@@ -185,14 +196,8 @@ static void select_host(struct k_work *work) {
             err = settings_save_one("vroute/target", &target, sizeof(target));
             if (err) atomic_set(&route_error, err);
         }
-        /* Listen continuously until first selection, then return to 50%
-         * scan duty for ESB coexistence. Never stop another owner's scan. */
-        if (own_scan && !bt_le_scan_stop()) {
-            own_scan = false;
-            scan_started = false;
-            atomic_set(&scanning, 0);
-            start_scan(false);
-        }
+        stop_own_scan();
+        if (!target && !scan_started) start_scan(false);
         atomic_set(&ready, 1);
     }
     if (!atomic_get(&radio_started)) {
@@ -201,6 +206,7 @@ static void select_host(struct k_work *work) {
             atomic_set(&route_error, err);
             goto retry;
         }
+        radio_start = k_uptime_get_32();
         atomic_set(&radio_started, 1);
     }
     if (step == ROUTE_REBOOT) {

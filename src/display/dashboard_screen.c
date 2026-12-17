@@ -154,6 +154,10 @@ static void refresh(lv_timer_t *timer){
   else {memmove(view.history,view.history+1,11);view.history[11]=view.data[3];}
  }
 
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+ /* Cached themes should not conceal an offline route indefinitely. */
+ if(now>=6000u && !fresh) known=false;
+#endif
  if(!known){
   memset(packed,0xff,sizeof(packed));
   panel_header(packed,view.keyboard);

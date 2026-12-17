@@ -87,6 +87,13 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
 #elif IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  extern void velvet_esb_diagnostics(uint8_t *out);
  velvet_esb_diagnostics(debug_response+48);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+ /* 56..71: grants, successful RX starts, last error, received payloads. */
+ extern void velvet_host_radio_stats(uint32_t *values);
+ uint32_t stats[4];
+ velvet_host_radio_stats(stats);
+ for (unsigned i=0;i<4;i++) dash_debug_put32(debug_response+56+4*i,stats[i]);
+#endif
 #endif
  res->funcs.encode=encode_debug;res->arg=NULL;return true;
 }
