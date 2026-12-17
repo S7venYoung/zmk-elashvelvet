@@ -11,6 +11,20 @@ LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
 
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
 #include <zmk/ble.h>
+#if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
+#include <zephyr/sys/atomic.h>
+static atomic_t esb_allowed;
+bool velvet_host_esb_allowed(void);
+bool velvet_host_esb_allowed(void) { return atomic_get(&esb_allowed) != 0; }
+static void start_esb(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(start_esb_work, start_esb);
+static void start_esb(struct k_work *work) {
+    ARG_UNUSED(work);
+    extern int esb_link_set_enabled(bool enabled);
+    atomic_set(&esb_allowed, 1);
+    if (esb_link_set_enabled(true)) k_work_reschedule(&start_esb_work, K_SECONDS(1));
+}
+#endif
 /* A separate nonconnectable legacy packet lets the left find this host
  * even while the ordinary HID advertising set is connected to a computer. */
 static struct bt_le_ext_adv *beacon;
@@ -47,7 +61,12 @@ void velvet_link_start(void) {
         int err = zmk_ble_set_device_name(name);
         if (err) LOG_WRN("Host BLE name update failed (%d)", err);
     }
+#if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
+    k_work_schedule(&beacon_work, K_SECONDS(30));
+    k_work_schedule(&start_esb_work, K_SECONDS(50));
+#else
     k_work_schedule(&beacon_work, K_NO_WAIT);
+#endif
 }
 #else
 #include <zephyr/sys/atomic.h>

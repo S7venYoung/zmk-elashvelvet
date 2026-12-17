@@ -35,3 +35,8 @@ config VELVET_DUAL_LEFT
     bool "Velvet left automatically selects Nano or right-hand host"
     depends on SHIELD_VELVET_LEFT
     default n
+
+config VELVET_HOST_TRACE
+    bool "Stage standalone BLE, beacon and ESB for connection diagnosis"
+    depends on VELVET_DUAL_RIGHT && VELVET_DUAL_SLOT = 1 && ZMK_SPLIT_ESB
+    default n

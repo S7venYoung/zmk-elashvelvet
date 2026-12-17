@@ -154,6 +154,20 @@ def adapt(mode, module, app, cache=None):
     if mode in ('nano','left','host'):
         slots(src, cache)
     if mode == 'host':
+        # In the opt-in diagnostic build, defer both init and ZMK's early enable.
+        swap(src/'esb_link.c',
+             '    zmk_split_esb_timeslot_init(ownership);\n    zmk_split_esb_timeslot_open_session();\n    hop_start();',
+             """    zmk_split_esb_timeslot_init(ownership);
+#if !IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
+    zmk_split_esb_timeslot_open_session();
+    hop_start();
+#endif""")
+        swap(src/'esb_link.c', '    if (atomic_get(&link_ready) == 0) {',
+             """#if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
+    extern bool velvet_host_esb_allowed(void);
+    if (!velvet_host_esb_allowed()) return 0;
+#endif
+    if (atomic_get(&link_ready) == 0) {""")
         # Keep three wire entries (unused entries zero-filled), one actual receiver pipe.
         swap(src/'hop_internal.h', '#define ESB_BEACON_PEER_COUNT DT_CHILD_NUM_STATUS_OKAY(DT_INST_CHILD(0, peripherals))',
              '#define ESB_BEACON_PEER_COUNT 3')

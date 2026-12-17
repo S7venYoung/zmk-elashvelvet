@@ -2,6 +2,11 @@ name: Build Velvet dual images from Pad implementation
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      host_trace:
+        description: "Right host only: BLE at startup, beacon at 30s, ESB at 50s"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -35,10 +40,14 @@ jobs:
           python3 velvet/dual/tests/test_integration.py dependencies/zmk/app
           python3 velvet/dual/patch_zmk.py dependencies/zmk/app
           python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
+      - if: matrix.mode == 'host' && inputs.host_trace
+        run: echo CONFIG_VELVET_HOST_TRACE=y >> velvet/dual/host.conf
       - run: python3 esb/prepare.py install ${{ matrix.mode }}
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
       - run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
+      - if: matrix.mode == 'host' && inputs.host_trace
+        run: grep -qx CONFIG_VELVET_HOST_TRACE=y build/velvet_right_host_internal/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
         run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
       - uses: actions/upload-artifact@v4
@@ -90,6 +99,6 @@ jobs:
           cp esb/README.md firmware/ESB.md
       - uses: actions/upload-artifact@v4
         with:
-          name: velvet-dual-firmware
+          name: ${{ inputs.host_trace && 'velvet-dual-host-trace' || 'velvet-dual-firmware' }}
           path: firmware/
           if-no-files-found: error
