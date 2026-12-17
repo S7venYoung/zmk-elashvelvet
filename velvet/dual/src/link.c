@@ -108,6 +108,9 @@ static bool match_beacon(struct bt_data *data, void *user_data) {
     }
     return true;
 }
+static void select_host(struct k_work *work);
+K_WORK_DELAYABLE_DEFINE(select_work, select_host);
+extern bool velvet_keys_busy(void);
 static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
     ARG_UNUSED(info);
     atomic_inc(&reports);
@@ -119,10 +122,10 @@ static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_si
     atomic_inc(&matches);
     atomic_set(&last_seen, k_uptime_get_32());
     atomic_set(&seen, 1);
+    /* Never save settings or reboot in the Bluetooth receive callback. */
+    if (velvet_target_ready() && !target) k_work_reschedule(&select_work, K_NO_WAIT);
 }
 static struct bt_le_scan_cb scan_callbacks = {.recv = scan_recv};
-static void select_host(struct k_work *work);
-K_WORK_DELAYABLE_DEFINE(select_work, select_host);
 static void select_host(struct k_work *work) {
     ARG_UNUSED(work);
     int err = 0;
@@ -133,7 +136,7 @@ static void select_host(struct k_work *work) {
     if (!scan_started) {
         const struct bt_le_scan_param param = {
             .type = BT_LE_SCAN_TYPE_PASSIVE,
-            .interval = 320, .window = 80,
+            .interval = 48, .window = 24, /* 15 ms in each 30 ms interval */
         };
         err = bt_le_scan_start(&param, NULL);
         /* An existing scan still delivers registered callbacks. */
@@ -172,6 +175,10 @@ static void select_host(struct k_work *work) {
         atomic_set(&radio_started, 1);
     }
     if (step == ROUTE_REBOOT) {
+        if (velvet_keys_busy()) {
+            k_work_reschedule(&select_work, K_MSEC(50));
+            return;
+        }
         uint8_t next = !target;
         err = settings_save_one("vroute/target", &next, sizeof(next));
         if (!err) sys_reboot(SYS_REBOOT_COLD);

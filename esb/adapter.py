@@ -77,6 +77,57 @@ struct radio_setting {''')
     text = text.replace('    (void)esb_flush_tx();', '    if (velvet_slot_active()) (void)esb_flush_tx();')
     path.write_text(text)
 
+def left_scan_windows(src):
+    # Only the left needs to discover a different central while already linked.
+    # End a quiet slot in the radio callback. Only the session thread may sleep.
+    ts = src / 'timeslot.c'
+    swap(ts, 'static volatile bool m_sess_open = false;', """static volatile bool m_sess_open = false;
+#include <zephyr/sys/atomic.h>
+static atomic_t scan_pause;
+static unsigned renewals;
+extern bool velvet_scan_gap_allowed(void);""")
+    anchor = '                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;'
+    swap(ts, anchor, """                /* Count across short grants too, not just consecutive extensions. */
+                if (renewals < 35) ++renewals;
+                if (renewals == 35 && velvet_scan_gap_allowed()) {
+                    renewals = 0;
+                    nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE1_MASK);
+                    nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE1);
+                    set_timeslot_active_status(false);
+                    atomic_set(&scan_pause, 1);
+                    signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+                    return &signal_callback_return_param;
+                }
+""" + anchor)
+    anchor = '                    err = mpsl_timeslot_request(session_id, &timeslot_request_earliest);'
+    swap(ts, anchor, """                    if (atomic_set(&scan_pause, 0)) k_sleep(K_MSEC(35));
+                    if (!m_sess_open) break;
+""" + anchor)
+    with (src/'esb_link.c').open('a') as out:
+        out.write("""
+bool velvet_scan_gap_allowed(void);
+bool velvet_scan_gap_allowed(void) {
+    extern uint8_t velvet_left_identity(void);
+    return !velvet_left_identity() && velvet_slot_active() &&
+           atomic_get(&head) == atomic_get(&tail) && esb_is_idle();
+}
+""")
+    swap(src/'peripheral.c', 'void peripheral_note_key_event(uint8_t position, bool pressed) {',
+         '''static atomic_t last_key_ms;
+void peripheral_note_key_event(uint8_t position, bool pressed) {
+    atomic_set(&last_key_ms, k_uptime_get_32());''')
+    with (src/'peripheral.c').open('a') as out:
+        out.write("""
+bool velvet_keys_busy(void);
+bool velvet_keys_busy(void) {
+    if ((uint32_t)(k_uptime_get_32() - atomic_get(&last_key_ms)) < 60u) return true;
+    for (size_t i = 0; i < sizeof(pressed_positions); ++i)
+        if (pressed_positions[i]) return true;
+    return false;
+}
+""")
+
+
 def adapt(mode, module, app, cache=None):
     src = module/'src'
     # Cormoran relay events are larger than upstream events. Retain stack checks.
@@ -151,6 +202,7 @@ bool velvet_esb_connected(void);
 bool velvet_esb_connected(void) { return hop_link_acked(); }
 ''')
     if mode == 'left':
+        left_scan_windows(src)
         # The old guard only skipped esb_init inside an already granted radio slot.
         # Hold both the initial session and any early ZMK enable until discovery.
         swap(src/'esb_link.c',
