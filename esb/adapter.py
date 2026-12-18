@@ -254,6 +254,10 @@ bool velvet_esb_connected(void) { return hop_link_acked(); }
         swap(link, '        esb_link_role_tx_succeeded();',
              '        atomic_inc(&left_ok);\n        esb_link_role_tx_succeeded();')
         hop = src / 'hop_peripheral.c'
+        swap(hop, '    if (failed && !ack_proven) {',
+             '    extern void velvet_ack_proven(void);\n'
+             '    if (ack_proven) velvet_ack_proven();\n'
+             '    if (failed && !ack_proven) {')
         anchor = 'static void keepalive_work_fn(struct k_work *work) {'
         swap(hop, anchor, (HERE/'acquire.inc').read_text() + '\n' + anchor)
         swap(hop, '    settle_link_state();', '    settle_link_state();\n    bool guided = try_host_channel();')

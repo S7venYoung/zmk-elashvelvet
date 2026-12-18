@@ -46,15 +46,15 @@ static inline bool velvet_need_scan(bool ready, bool target, bool connected, uin
     return !ready || !target || (!connected && elapsed >= 2500u);
 }
 
-/* A fresh boot can change the address before the first session, whereas a
- * live session must finish via a reboot to avoid replaying queued events. */
+/* Select an address only before the first grant. A route change reboots
+ * to discard queued keys. Never resurrect an old host from flash. */
 enum velvet_route_step { ROUTE_WAIT, ROUTE_START, ROUTE_START_HOST, ROUTE_REBOOT };
 static inline enum velvet_route_step velvet_route_step(bool ready, bool target,
-        bool live, bool scanning, bool connected, uint32_t boot_ms, uint32_t scan_ms) {
+        bool live, bool connected, uint32_t boot_ms, uint32_t lost_ms) {
     if (!ready) {
-        if (live) return target ? ROUTE_START : ROUTE_START_HOST;
+        if (live) return ROUTE_START_HOST;
         return boot_ms < VELVET_DISCOVERY_MS ? ROUTE_WAIT : ROUTE_START;
     }
-    if (!scanning || (target && scan_ms < VELVET_HOST_LEASE_MS)) return ROUTE_WAIT;
+    if (target && lost_ms < VELVET_HOST_LEASE_MS) return ROUTE_WAIT;
     return velvet_choose_host(target, live, connected) != target ? ROUTE_REBOOT : ROUTE_WAIT;
 }

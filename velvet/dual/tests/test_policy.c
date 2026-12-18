@@ -53,15 +53,15 @@ int main(void) {
     assert(velvet_host_live(true, UINT32_MAX - 5, 10));
     assert(!velvet_host_live(true, 100, 6100));
     assert(!velvet_host_live(false, 100, 101));
-    assert(velvet_route_step(false,0,false,true,false,1199,0)==ROUTE_WAIT);
-    assert(velvet_route_step(false,0,false,true,false,1200,0)==ROUTE_START);
-    assert(velvet_route_step(false,0,true,true,false,100,100)==ROUTE_START_HOST);
-    assert(velvet_route_step(false,1,true,true,false,100,100)==ROUTE_START);
-    assert(velvet_route_step(true,0,true,true,true,3000,3000)==ROUTE_REBOOT);
-    assert(velvet_route_step(true,1,false,false,false,9000,9000)==ROUTE_WAIT);
-    assert(velvet_route_step(true,1,false,true,false,6000,5999)==ROUTE_WAIT);
-    assert(velvet_route_step(true,1,false,true,false,6000,6000)==ROUTE_REBOOT);
-    assert(velvet_route_step(true,1,false,true,true,9000,9000)==ROUTE_WAIT);
+    assert(velvet_route_step(false,0,false,false,1199,0)==ROUTE_WAIT);
+    assert(velvet_route_step(false,0,false,false,1200,0)==ROUTE_START);
+    assert(velvet_route_step(false,1,false,false,1200,0)==ROUTE_START);
+    assert(velvet_route_step(false,0,true,false,100,100)==ROUTE_START_HOST);
+    assert(velvet_route_step(true,0,true,true,3000,3000)==ROUTE_REBOOT);
+    assert(velvet_route_step(true,1,false,false,6000,5999)==ROUTE_WAIT);
+    assert(velvet_route_step(true,1,false,false,6000,6000)==ROUTE_REBOOT);
+    assert(velvet_route_step(true,1,false,true,9000,100)==ROUTE_WAIT);
+    assert(velvet_route_step(true,1,true,false,9000,0)==ROUTE_WAIT);
     assert(velvet_pack_route(432,20,5,-5)==0xe15ffffbu);
     puts("Velvet dual policy: CRC, torn records, mode replay, vector validation and partitions passed");
 }

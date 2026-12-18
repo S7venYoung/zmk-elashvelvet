@@ -76,12 +76,11 @@ void velvet_link_start(void) {
 #else
 #include <zephyr/sys/atomic.h>
 #include <zephyr/init.h>
-#include <zephyr/settings/settings.h>
 #include <zephyr/sys/reboot.h>
 
 /* The left uses BLE only to listen for the right's nonconnectable beacon.
  * Bring up the observer before main loads Bluetooth settings. */
-static atomic_t reports, matches, route_error, loaded;
+static atomic_t reports, matches, route_error, ack_generation;
 static int observer_init(void) {
     int err = bt_enable(NULL);
     if (err && err != -EALREADY) atomic_set(&route_error, err);
@@ -91,11 +90,11 @@ SYS_INIT(observer_init, APPLICATION, 90);
 
 static atomic_t seen, last_seen, ready;
 static uint8_t target;
-static uint32_t scan_start, discovery_start, radio_start;
+static uint32_t last_proof, discovery_start, radio_start;
 static atomic_t scanning, radio_started;
 extern int esb_link_set_enabled(bool enabled);
 uint32_t velvet_route_diag(void) {
-    unsigned flags = atomic_get(&scanning) | (atomic_get(&loaded) << 1) |
+    unsigned flags = atomic_get(&scanning) | ((atomic_get(&ack_generation) != 0) << 1) |
                      (atomic_get(&radio_started) << 2) | (target << 3);
     return velvet_pack_route(atomic_get(&reports), atomic_get(&matches), flags,
                              atomic_get(&route_error));
@@ -103,17 +102,10 @@ uint32_t velvet_route_diag(void) {
 static bool scan_started, own_scan, callback_registered;
 extern bool velvet_esb_connected(void);
 
-static int load_target(const char *name, size_t len, settings_read_cb read_cb, void *arg) {
-    if (strcmp(name, "target")) return -ENOENT;
-    uint8_t value;
-    if (len != 1 || read_cb(arg, &value, 1) != 1 || value > 1) return -EINVAL;
-    if (!atomic_get(&ready)) {
-        target = value;
-        atomic_set(&loaded, 1);
-    }
-    return 0;
-}
-SETTINGS_STATIC_HANDLER_DEFINE(velvet_route, "vroute", NULL, load_target, NULL, NULL);
+/* Only a proven ACK advances this counter. A no-ACK TX completion can
+ * leave the hop engine linked even after the right stops receiving. */
+void velvet_ack_proven(void);
+void velvet_ack_proven(void) { atomic_inc(&ack_generation); }
 
 bool velvet_target_ready(void) { return atomic_get(&ready) != 0; }
 __attribute__((used, noinline))
@@ -172,7 +164,6 @@ static void start_scan(bool discovery) {
         return;
     }
     own_scan = !err;
-    scan_start = k_uptime_get_32();
     scan_started = true;
     atomic_set(&scanning, 1);
 }
@@ -191,28 +182,37 @@ static void select_host(struct k_work *work) {
         callback_registered = true;
     }
     bool ready_now = velvet_target_ready();
-    bool linked = ready_now && velvet_esb_connected();
-    if (velvet_need_scan(ready_now, target, linked, k_uptime_get_32() - radio_start)) {
+    static atomic_val_t previous;
+    uint32_t now = k_uptime_get_32();
+    atomic_val_t generation = atomic_get(&ack_generation);
+    bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
+    if (generation != previous) last_proof = now;
+    previous = generation;
+    uint32_t lost_ms = now - last_proof;
+    bool linked = ready_now && velvet_esb_connected() && lost_ms < VELVET_HOST_LEASE_MS;
+    /* Missing scan windows must not postpone the loss deadline. */
+    enum velvet_route_step step = velvet_route_step(ready_now, target, live,
+        linked, now - discovery_start, lost_ms);
+    if (step == ROUTE_REBOOT) {
+        if (velvet_keys_busy()) {
+            k_work_reschedule(&select_work, K_MSEC(50));
+            return;
+        }
+        sys_reboot(SYS_REBOOT_COLD);
+        return;
+    }
+    if (velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
         if (!scan_started) start_scan(!ready_now);
     } else {
         stop_own_scan();
     }
-    uint32_t now = k_uptime_get_32();
-    bool live = velvet_host_live(atomic_get(&seen) != 0, (uint32_t)atomic_get(&last_seen), now);
-    enum velvet_route_step step = velvet_route_step(velvet_target_ready(), target, live,
-        scan_started, linked,
-        now - discovery_start, now - scan_start);
     if (!velvet_target_ready()) {
         /* The startup scan owns the radio. No keys can go to the previous peer. */
         if (step == ROUTE_WAIT) {
             k_work_reschedule(&select_work, K_MSEC(100));
             return;
         }
-        if (step == ROUTE_START_HOST) {
-            target = 1;
-            err = settings_save_one("vroute/target", &target, sizeof(target));
-            if (err) atomic_set(&route_error, err);
-        }
+        target = step == ROUTE_START_HOST;
         stop_own_scan();
         if (!target && !scan_started) start_scan(false);
         atomic_set(&ready, 1);
@@ -223,18 +223,8 @@ static void select_host(struct k_work *work) {
             atomic_set(&route_error, err);
             goto retry;
         }
-        radio_start = k_uptime_get_32();
+        last_proof = radio_start = k_uptime_get_32();
         atomic_set(&radio_started, 1);
-    }
-    if (step == ROUTE_REBOOT) {
-        if (velvet_keys_busy()) {
-            k_work_reschedule(&select_work, K_MSEC(50));
-            return;
-        }
-        uint8_t next = !target;
-        err = settings_save_one("vroute/target", &next, sizeof(next));
-        if (!err) sys_reboot(SYS_REBOOT_COLD);
-        atomic_set(&route_error, err);
     }
 retry:
     k_work_reschedule(&select_work, K_MSEC(500));
