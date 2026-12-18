@@ -155,8 +155,11 @@ static void refresh(lv_timer_t *timer){
  }
 
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
- /* Cached themes should not conceal an offline route indefinitely. */
- if(now>=6000u && !fresh) known=false;
+ /* The saved theme outlives telemetry. Only a sustained link loss
+  * should replace it with routing diagnostics. */
+ static uint32_t last_link;
+ if(view.keyboard.connected) last_link=now;
+ if(!view.keyboard.connected && (uint32_t)(now-last_link)>=6000u) known=false;
 #endif
  if(!known){
   memset(packed,0xff,sizeof(packed));

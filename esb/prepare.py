@@ -71,6 +71,7 @@ def install(mode):
         assert overlay.count('pipe =') == 1 and overlay.count('[4D B6 73 DA]') == 1
         overlay = overlay.replace('[4D B6 73 DA]', '[' + HOST_ADDRESS.hex(' ') + ']')
     if mode == 'nano':
+        preserve_host_reply(root / 'nrf/subsys/esb/esb.c', pipes=2)
         conf += 'CONFIG_ZMK_BATTERY_REPORTING=y\nCONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
     if mode == 'pad':
         cfg = Path('pad/dual/dongle.conf')

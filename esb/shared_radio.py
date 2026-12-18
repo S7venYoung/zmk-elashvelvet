@@ -40,8 +40,10 @@ def patch_radio(driver, timeslot):
     timeslot.write_text(ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
 
 
-def preserve_host_reply(driver):
-    """The host has exactly one PRX pipe. Carry its unsent ACK across BLE slots."""
+def preserve_host_reply(driver, pipes=1):
+    """Keep one unsent ACK per Velvet half across PRX grants. Exclude Pad."""
+    if pipes not in (1, 2):
+        raise ValueError('Expected right host or Nano')
     sdk = driver.read_text()
     def replace_once(old, new):
         nonlocal sdk
@@ -51,21 +53,28 @@ def preserve_host_reply(driver):
     # The SDK retains an already transmitted head for duplicates. Do not
     # enqueue that head again as a new command. damex queues one successor
     # per ACK request. Store payload bytes, never pointers into reset FIFOs.
-    replace_once('static void initialize_fifos(void)', '''static struct esb_payload velvet_pending;
-static bool velvet_pending_valid;
+    replace_once('static void initialize_fifos(void)', '''#define VELVET_REPLY_PIPES %d
+static struct esb_payload velvet_pending[VELVET_REPLY_PIPES];
+static bool velvet_pending_valid[VELVET_REPLY_PIPES];
 
-static void initialize_fifos(void)''')
+static void initialize_fifos(void)''' % pipes)
     replace_once('void esb_disable(void)\n{', '''void esb_disable(void)
 {
     if (esb_initialized && esb_cfg.mode == ESB_MODE_PRX) {
-        struct payload_wrap *next = ack_pl_wrap_pipe[0];
-        if (next && rx_pipe_info[0].ack_payload) next = next->p_next;
-        velvet_pending_valid = next != NULL;
-        if (next) velvet_pending = *next->p_payload;
+        for (unsigned i = 0; i < VELVET_REPLY_PIPES; i++) {
+            struct payload_wrap *next = ack_pl_wrap_pipe[i];
+            if (next && rx_pipe_info[i].ack_payload) next = next->p_next;
+            velvet_pending_valid[i] = next != NULL;
+            if (next) velvet_pending[i] = *next->p_payload;
+        }
     }''')
     replace_once('\tesb_initialized = true;', '''    esb_initialized = true;
-    if (velvet_pending_valid && esb_cfg.mode == ESB_MODE_PRX &&
-        esb_write_payload(&velvet_pending) == 0) velvet_pending_valid = false;''')
+    if (esb_cfg.mode == ESB_MODE_PRX) {
+        for (unsigned i = 0; i < VELVET_REPLY_PIPES; i++) {
+            if (velvet_pending_valid[i] && esb_write_payload(&velvet_pending[i]) == 0)
+                velvet_pending_valid[i] = false;
+        }
+    }''')
     driver.write_text(sdk)
 
 
