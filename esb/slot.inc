@@ -25,13 +25,30 @@ bool velvet_slot_active(void) {
  * by submit_payload's IRQ lock. The MPSL callback drains published slots. */
 #define HOLD_COUNT 8
 static struct esb_payload held[HOLD_COUNT];
-static atomic_t head, tail;
+static atomic_t head, tail, left_starts, left_queued, left_error;
+void velvet_left_stats(uint32_t *out);
+void velvet_left_stats(uint32_t *out) {
+    uint32_t channel = 0;
+    (void)esb_get_rf_channel(&channel);
+    out[0] = channel;
+    out[1] = atomic_get(&left_starts);
+    out[2] = atomic_get(&left_queued);
+    out[3] = atomic_get(&left_ok);
+    out[4] = atomic_get(&left_fail);
+    out[5] = atomic_get(&left_error);
+}
+static int left_submit(const struct esb_payload *payload) {
+    int err = esb_write_payload(payload);
+    if (err) atomic_set(&left_error, err);
+    else atomic_inc(&left_queued);
+    return err;
+}
 int velvet_slot_send(const struct esb_payload *payload);
 int velvet_slot_send(const struct esb_payload *payload) {
     unsigned int put = (unsigned int)atomic_get(&head);
     unsigned int next = (put + 1U) % HOLD_COUNT;
     if (velvet_slot_active() && put == (unsigned int)atomic_get(&tail))
-        return esb_write_payload(payload);
+        return left_submit(payload);
     if (next == (unsigned int)atomic_get(&tail)) return -ENOMEM;
     held[put] = *payload;
     atomic_set(&head, (atomic_val_t)next);
@@ -63,6 +80,18 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
         return;
     }
     atomic_inc(&starts);
+#elif IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    int err = esb_init(&saved_radio);
+    if (err) {
+        atomic_set(&left_error, err);
+        return;
+    }
+    err = esb_link_radio_setup();
+    if (err) {
+        atomic_set(&left_error, err);
+        esb_disable();
+        return;
+    }
 #else
     if (esb_init(&saved_radio)) return;
     if (esb_link_radio_setup()) {
@@ -72,9 +101,10 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
 #endif
     atomic_set(&in_slot, 1);
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    atomic_inc(&left_starts);
     while (atomic_get(&head) != atomic_get(&tail)) {
         unsigned int take = (unsigned int)atomic_get(&tail);
-        if (esb_write_payload(&held[take])) break;
+        if (left_submit(&held[take])) break;
         atomic_set(&tail, (atomic_val_t)((take + 1U) % HOLD_COUNT));
     }
 #endif

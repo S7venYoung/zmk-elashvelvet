@@ -10,6 +10,15 @@ static inline bool velvet_legacy_host_name(const char *name) {
 /* Discovery only. Key traffic uses ESB. */
 #define VELVET_HOST_BEACON_UUID \
     0x8a,0x61,0x47,0xb0,0x24,0x99,0x4f,0x82,0x9a,0xe1,0x5b,0xc7,0x11,0x6e,0x40,0xe1
+/* Optional private discovery hint. Never substitute a channel outside the
+ * shared pool or lock out the upstream sweep on a stale broadcast. */
+#define VELVET_HINT_HEADER 0xff,0xff,'V','E',1
+static inline uint8_t velvet_decode_channel(const uint8_t *p, unsigned n) {
+    const uint8_t header[] = {VELVET_HINT_HEADER};
+    if (n != sizeof(header)+1 || memcmp(p, header, sizeof(header))) return 0;
+    return p[5] >= 74 && p[5] <= 83 ? p[5] : 0;
+}
+uint8_t velvet_host_channel(void);
 #define VELVET_DISCOVERY_MS 1200u
 #define VELVET_HOST_LEASE_MS 6000u
 static inline bool velvet_host_live(bool seen, uint32_t last, uint32_t now) {

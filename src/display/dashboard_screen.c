@@ -170,7 +170,21 @@ static void refresh(lv_timer_t *timer){
   const char *target="NANO";
 #endif
   text(packed,50,23,target,2);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+  extern void velvet_left_stats(uint32_t *out);
+  extern uint8_t velvet_host_channel(void);
+  uint32_t v[6];
+  velvet_left_stats(v);
+  char line[36];
+  snprintf(line,sizeof(line),"%s C%u H%u",view.keyboard.connected?"WAIT SYNC":"WAIT LINK",
+           (unsigned)v[0],(unsigned)velvet_host_channel());
+  text(packed,24,41,line,1);
+  snprintf(line,sizeof(line),"S%u T%u A%u F%u E%d",(unsigned)(v[1]%1000),
+           (unsigned)(v[2]%1000),(unsigned)(v[3]%1000),(unsigned)(v[4]%1000),(int)v[5]);
+  text(packed,3,55,line,1);
+#else
   text(packed,44,48,view.keyboard.connected?"WAIT SYNC":"WAIT LINK",1);
+#endif
   panel_invert(packed);
  }
  else if(selected==0){struct cat_status c={.connected=view.keyboard.connected,

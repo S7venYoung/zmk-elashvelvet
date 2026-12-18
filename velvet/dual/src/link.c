@@ -28,8 +28,11 @@ static void start_esb(struct k_work *work) {
 static struct bt_le_ext_adv *beacon;
 static bool beacon_running;
 
+extern uint8_t hop_current_channel(void);
+static uint8_t hint[] = {VELVET_HINT_HEADER, 0};
 static const struct bt_data beacon_data[] = {
     BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_HOST_BEACON_UUID),
+    BT_DATA(BT_DATA_MANUFACTURER_DATA, hint, sizeof(hint)),
 };
 static void beacon_tick(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(beacon_work, beacon_tick);
@@ -43,13 +46,16 @@ static void beacon_tick(struct k_work *work) {
         };
         err = bt_le_ext_adv_create(&param, NULL, &beacon);
     }
-    if (!err && !beacon_running) {
+    uint8_t channel = hop_current_channel();
+    if (!err && (!beacon_running || hint[5] != channel)) {
+        hint[5] = channel;
         err = bt_le_ext_adv_set_data(beacon, beacon_data, ARRAY_SIZE(beacon_data), NULL, 0);
-        if (!err) err = bt_le_ext_adv_start(beacon, BT_LE_EXT_ADV_START_DEFAULT);
+        if (err) hint[5] = 0;
+        if (!err && !beacon_running) err = bt_le_ext_adv_start(beacon, BT_LE_EXT_ADV_START_DEFAULT);
         if (!err || err == -EALREADY) beacon_running = true;
     }
     if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
-    if (!beacon_running) k_work_reschedule(&beacon_work, K_SECONDS(1));
+    k_work_reschedule(&beacon_work, K_MSEC(err ? 1000 : 250));
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
@@ -113,14 +119,24 @@ bool velvet_target_ready(void) { return atomic_get(&ready) != 0; }
 __attribute__((used, noinline))
 uint8_t velvet_left_identity(void) { return target; }
 
+static atomic_t channel_hint;
+struct discovery { bool uuid; uint8_t channel; };
+uint8_t velvet_host_channel(void) {
+    if (!target || !velvet_host_live(atomic_get(&seen), atomic_get(&last_seen), k_uptime_get_32()))
+        return 0;
+    return (uint8_t)atomic_get(&channel_hint);
+}
 static bool match_beacon(struct bt_data *data, void *user_data) {
+    struct discovery *result = user_data;
+    if (data->type == BT_DATA_MANUFACTURER_DATA)
+        result->channel = velvet_decode_channel(data->data, data->data_len);
     const uint8_t uuid[] = {VELVET_HOST_BEACON_UUID};
     if ((data->type == BT_DATA_UUID128_ALL || data->type == BT_DATA_UUID128_SOME) &&
         data->data_len % sizeof(uuid) == 0) {
         for (unsigned i = 0; i < data->data_len; i += sizeof(uuid)) {
             if (!memcmp(data->data + i, uuid, sizeof(uuid))) {
-                *(bool *)user_data = true;
-                return false;
+                result->uuid = true;
+                break;
             }
         }
     }
@@ -132,11 +148,12 @@ extern bool velvet_keys_busy(void);
 static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
     ARG_UNUSED(info);
     atomic_inc(&reports);
-    bool match = false;
+    struct discovery match = {0};
     /* bt_data_parse consumes the buffer. Never mutate another listener's view. */
     struct net_buf_simple copy = *data;
     bt_data_parse(&copy, match_beacon, &match);
-    if (!match) return;
+    if (!match.uuid) return;
+    atomic_set(&channel_hint, match.channel);
     atomic_inc(&matches);
     atomic_set(&last_seen, k_uptime_get_32());
     atomic_set(&seen, 1);

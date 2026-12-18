@@ -62,6 +62,13 @@ def slots(src, cache, mode):
         irq_unlock(key);
         return;
     }''')
+    if mode in ('left', 'host'):
+        # esb_init() retunes on every grant, even when apply_channel_index
+        # previously bailed out while BLE owned the radio. Recheck SDK state.
+        swap(src/'hop.c', '    if (index == applied_index) {',
+             '''    uint32_t tuned;
+    if (index == applied_index && !esb_get_rf_channel(&tuned) &&
+        tuned == hop_channels[index]) {''')
     # No exclusive RADIO boot survey while BLE is active.
     path = src/'hop_central.c'
     text = path.read_text()
@@ -220,6 +227,21 @@ bool velvet_esb_connected(void) { return hop_link_acked(); }
 ''')
     if mode == 'left':
         left_scan_windows(src)
+        link = src / 'esb_link.c'
+        swap(link, 'static void on_esb_event(const struct esb_evt *event) {',
+             'static atomic_t left_ok, left_fail;\nstatic void on_esb_event(const struct esb_evt *event) {')
+        swap(link, '        hop_note_tx_failed();', '        atomic_inc(&left_fail);\n        hop_note_tx_failed();')
+        swap(link, '        esb_link_role_tx_succeeded();',
+             '        atomic_inc(&left_ok);\n        esb_link_role_tx_succeeded();')
+        hop = src / 'hop_peripheral.c'
+        anchor = 'static void keepalive_work_fn(struct k_work *work) {'
+        swap(hop, anchor, (HERE/'acquire.inc').read_text() + '\n' + anchor)
+        swap(hop, '    settle_link_state();', '    settle_link_state();\n    bool guided = try_host_channel();')
+        swap(hop, '        if (epoch != adopted_epoch) {',
+             '        if (guided) { clear_window_attempts(); } else if (epoch != adopted_epoch) {')
+        # Deliberately avoid a multiple of the 15ms BLE event interval.
+        swap(hop, '    esb_link_send_keepalive(esb_keepalive_peripheral_state(active, searching));',
+             '    if (guided) period_ms = 17;\n    esb_link_send_keepalive(esb_keepalive_peripheral_state(active, searching));')
         # The old guard only skipped esb_init inside an already granted radio slot.
         # Hold both the initial session and any early ZMK enable until discovery.
         swap(src/'esb_link.c',
