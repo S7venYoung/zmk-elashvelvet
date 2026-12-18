@@ -62,6 +62,15 @@ def install(mode):
     else:
         conf += 'CONFIG_ZMK_BLE=n\n'
     conf += 'CONFIG_ZMK_SPLIT_BLE=n\n'
+    if mode == 'left':
+        # Keep PTX sequence numbers across grants. Otherwise identical idle
+        # keepalives can repeat PID and CRC and look like retransmissions.
+        driver = root / 'nrf/subsys/esb/esb.c'
+        sdk = driver.read_text()
+        reset = 'memset(pids, 0, sizeof(pids));'
+        if sdk.count(reset) != 2:
+            raise ValueError('Unexpected PTX packet ID reset sites')
+        driver.write_text(sdk.replace(reset, '/* Keep PTX PIDs across MPSL grants. */'))
     if mode == 'host':
         preserve_host_reply(root / 'nrf/subsys/esb/esb.c')
         # Only the left is allowed on Velvet Pro. Keep pipe zero and its prefix.

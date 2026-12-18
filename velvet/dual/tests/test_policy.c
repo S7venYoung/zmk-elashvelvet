@@ -43,6 +43,10 @@ int main(void) {
     velvet_chord_event(&chord, 0, false, 2500, &switched); assert(!switched);
     assert(velvet_need_scan(false,1,false,0));
     assert(velvet_need_scan(true,0,true,10000));
+    assert(!velvet_need_scan(true,0,true,10500));
+    assert(velvet_need_scan(true,0,false,3000));
+    for (unsigned t=3500;t<6000;t++) assert(!velvet_need_scan(true,0,false,t));
+    assert(velvet_need_scan(true,0,false,6000));
     assert(!velvet_need_scan(true,1,false,2499));
     assert(velvet_need_scan(true,1,false,2500));
     assert(!velvet_need_scan(true,1,true,5000));

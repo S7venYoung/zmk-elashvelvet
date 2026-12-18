@@ -120,7 +120,8 @@ bool velvet_scan_gap_allowed(void) {
     static unsigned stalled;
     static uint32_t last;
     bool linked = velvet_esb_connected();
-    if (!velvet_slot_active() || (velvet_left_identity() && linked)) {
+    extern bool velvet_scanning(void);
+    if (!velvet_scanning() || !velvet_slot_active() || (velvet_left_identity() && linked)) {
         stalled = 0;
         return false;
     }

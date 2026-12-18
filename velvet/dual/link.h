@@ -43,7 +43,11 @@ static inline uint32_t velvet_pack_route(unsigned reports, unsigned matches,
 /* Give a new right-host route time for a complete ten-channel sweep
  * before passive scanning competes for RADIO again. */
 static inline bool velvet_need_scan(bool ready, bool target, bool connected, uint32_t elapsed) {
-    return !ready || !target || (!connected && elapsed >= 2500u);
+    if (!ready) return true;
+    if (target) return !connected && elapsed >= 2500u;
+    /* Nano: let a full 10 x 6 x 32ms ESB sweep complete without passive
+     * scanning. Still listen for the host for 500ms in every cycle. */
+    return elapsed % (connected ? 2000u : 3000u) < 500u;
 }
 
 /* Select an address only before the first grant. A route change reboots

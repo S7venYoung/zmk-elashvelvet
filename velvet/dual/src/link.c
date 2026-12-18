@@ -99,6 +99,8 @@ uint32_t velvet_route_diag(void) {
     return velvet_pack_route(atomic_get(&reports), atomic_get(&matches), flags,
                              atomic_get(&route_error));
 }
+bool velvet_scanning(void);
+bool velvet_scanning(void) { return atomic_get(&scanning) != 0; }
 static bool scan_started, own_scan, callback_registered;
 extern bool velvet_esb_connected(void);
 
