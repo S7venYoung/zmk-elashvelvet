@@ -32,6 +32,10 @@ def patch_radio(driver, timeslot):
     for irq in ('ESB_EVT_IRQ_NUMBER', 'ESB_TIMER_IRQ'):
         if f'irq_connect_dynamic({irq},' not in sdk:
             raise ValueError(f'Missing ESB interrupt: {irq}')
+    if ts.count('radio_irq_handler(NULL);') != 1:
+        raise ValueError('Unexpected RADIO dispatcher count')
+    ts = ts.replace('radio_irq_handler(NULL);',
+                     'extern void velvet_radio_irq_seen(void); velvet_radio_irq_seen(); radio_irq_handler(NULL);')
     driver.write_text(sdk)
     timeslot.write_text(ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
 

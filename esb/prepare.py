@@ -85,6 +85,9 @@ def install(mode):
         cfg = Path(f'velvet/dual/{mode}.conf')
         dts = Path(f'velvet/dual/{mode}.overlay')
         if mode == 'left':
+            # 12 x 600us exceeds the first extension deadline of a 10ms grant.
+            overlay = overlay.replace('hop-window-ms = <32>;', 'hop-window-ms = <32>;\n        retransmit-count = <3>;')
+            assert overlay.count('retransmit-count = <3>;') == 1
             path = Path('velvet/dual/build-selected.yaml')
             replace(path, '-DEXTRA_CONF_FILE=', f'-DEXTRA_DTC_OVERLAY_FILE={dts.resolve()} -DEXTRA_CONF_FILE=')
     if mode not in ('pad', 'host'):

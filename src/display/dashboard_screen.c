@@ -173,13 +173,16 @@ static void refresh(lv_timer_t *timer){
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
   extern void velvet_left_stats(uint32_t *out);
   extern uint8_t velvet_host_channel(void);
-  uint32_t v[6];
+  uint32_t v[10];
   velvet_left_stats(v);
   char line[36];
   snprintf(line,sizeof(line),"%s C%u H%u",view.keyboard.connected?"WAIT SYNC":"WAIT LINK",
            (unsigned)v[0],(unsigned)velvet_host_channel());
   text(packed,24,41,line,1);
-  snprintf(line,sizeof(line),"S%u T%u A%u F%u E%d",(unsigned)(v[1]%1000),
+  if ((k_uptime_get_32()/2000u)&1u) {
+   snprintf(line,sizeof(line),"D%u R%u I%u X%u",(unsigned)(v[6]%1000),(unsigned)(v[7]%1000),
+            (unsigned)(v[8]%1000),(unsigned)(v[9]%1000));
+  } else snprintf(line,sizeof(line),"S%u T%u A%u F%u E%d",(unsigned)(v[1]%1000),
            (unsigned)(v[2]%1000),(unsigned)(v[3]%1000),(unsigned)(v[4]%1000),(int)v[5]);
   text(packed,3,55,line,1);
 #else

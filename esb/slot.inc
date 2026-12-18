@@ -4,6 +4,24 @@
 #include "timeslot.h"
 static struct esb_config saved_radio;
 static atomic_t in_slot;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) || IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+static atomic_t irq_off, ready_slots, radio_signals, end_slots;
+void velvet_radio_irq_seen(void);
+void velvet_radio_irq_seen(void) { atomic_inc(&radio_signals); }
+static void velvet_arm_radio(void) {
+    /* MPSL owns the vector and priority. Only arm the line inside our grant. */
+    if (!NVIC_GetEnableIRQ(RADIO_IRQn)) {
+        atomic_inc(&irq_off);
+        NVIC_EnableIRQ(RADIO_IRQn);
+    }
+}
+static void velvet_signal_stats(uint32_t *out) {
+    out[0] = atomic_get(&irq_off);
+    out[1] = atomic_get(&ready_slots);
+    out[2] = atomic_get(&radio_signals);
+    out[3] = atomic_get(&end_slots);
+}
+#endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
 static atomic_t grants, starts, last_failure;
 void velvet_host_radio_stats(uint32_t *values);
@@ -12,6 +30,7 @@ void velvet_host_radio_stats(uint32_t *values) {
     values[1] = atomic_get(&starts);
     values[2] = atomic_get(&last_failure);
     values[3] = atomic_get(&velvet_rx_count);
+    velvet_signal_stats(values + 4);
 }
 #endif
 
@@ -36,6 +55,7 @@ void velvet_left_stats(uint32_t *out) {
     out[3] = atomic_get(&left_ok);
     out[4] = atomic_get(&left_fail);
     out[5] = atomic_get(&left_error);
+    velvet_signal_stats(out + 6);
 }
 static int left_submit(const struct esb_payload *payload) {
     int err = esb_write_payload(payload);
@@ -59,6 +79,11 @@ int velvet_slot_send(const struct esb_payload *payload) {
 static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     if (signal == APP_TS_STOPPED) {
         if (!atomic_set(&in_slot, 0)) return;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) || IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        /* Snapshot sticky flags before shutdown. ESB may already have cleared them. */
+        if (NRF_RADIO->EVENTS_READY) atomic_inc(&ready_slots);
+        if (NRF_RADIO->EVENTS_END) atomic_inc(&end_slots);
+#endif
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
         (void)esb_stop_rx();
 #endif
@@ -73,6 +98,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
         atomic_set(&last_failure, err);
         return;
     }
+    velvet_arm_radio();
     err = esb_link_radio_setup();
     if (err) {
         atomic_set(&last_failure, err - 1000);
@@ -86,6 +112,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
         atomic_set(&left_error, err);
         return;
     }
+    velvet_arm_radio();
     err = esb_link_radio_setup();
     if (err) {
         atomic_set(&left_error, err);

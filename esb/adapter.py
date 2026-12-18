@@ -117,8 +117,28 @@ bool velvet_scan_gap_allowed(void);
 bool velvet_scan_gap_allowed(void) {
     extern uint8_t velvet_left_identity(void);
     extern bool velvet_esb_connected(void);
-    return (!velvet_left_identity() || !velvet_esb_connected()) && velvet_slot_active() &&
-           atomic_get(&head) == atomic_get(&tail) && esb_is_idle();
+    static unsigned stalled;
+    static uint32_t last;
+    bool linked = velvet_esb_connected();
+    if (!velvet_slot_active() || (velvet_left_identity() && linked)) {
+        stalled = 0;
+        return false;
+    }
+    if (atomic_get(&head) == atomic_get(&tail) && esb_is_idle()) {
+        stalled = 0;
+        return true;
+    }
+    /* Only while searching. After 10 more TIMER0 extensions with no TX
+     * progress, yield via the ordinary STOPPED path so BLE can scan. */
+    uint32_t done = (uint32_t)atomic_get(&left_ok) + (uint32_t)atomic_get(&left_fail);
+    if (linked || done != last) {
+        last = done;
+        stalled = 0;
+    } else if (++stalled >= 10) {
+        stalled = 0;
+        return true;
+    }
+    return false;
 }
 """)
     swap(src/'peripheral.c', 'void peripheral_note_key_event(uint8_t position, bool pressed) {',
