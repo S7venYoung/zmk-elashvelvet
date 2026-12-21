@@ -37,7 +37,7 @@ def patch_radio(driver, timeslot):
     ts = ts.replace('radio_irq_handler(NULL);',
                      'extern void velvet_radio_irq_seen(void); velvet_radio_irq_seen(); radio_irq_handler(NULL);')
     driver.write_text(sdk)
-    timeslot.write_text(prefix + ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
+    timeslot.write_text(ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
 
 
 def preserve_host_reply(driver, pipes=1):
