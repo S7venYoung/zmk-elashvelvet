@@ -3,6 +3,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      wake_test:
+        description: "Velvet only: test deep sleep after 90 seconds on battery"
+        type: boolean
+        default: false
       host_trace:
         description: "Right host only: BLE at startup, beacon at 30s, ESB at 50s"
         type: boolean
@@ -43,11 +47,16 @@ jobs:
       - if: matrix.mode == 'host' && inputs.host_trace
         run: echo CONFIG_VELVET_HOST_TRACE=y >> velvet/dual/host.conf
       - run: python3 esb/prepare.py install ${{ matrix.mode }}
+      - if: inputs.wake_test
+        run: |
+          echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
       - run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
       - if: matrix.mode == 'host' && inputs.host_trace
         run: grep -qx CONFIG_VELVET_HOST_TRACE=y build/velvet_right_host_internal/zephyr/.config
+      - if: inputs.wake_test
+        run: grep -qx CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 build/*/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
         run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
       - uses: actions/upload-artifact@v4
@@ -99,6 +108,6 @@ jobs:
           cp esb/README.md firmware/ESB.md
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.host_trace && 'velvet-dual-host-trace' || 'velvet-dual-firmware' }}
+          name: ${{ inputs.wake_test && 'velvet-dual-wake-test' || inputs.host_trace && 'velvet-dual-host-trace' || 'velvet-dual-firmware' }}
           path: firmware/
           if-no-files-found: error

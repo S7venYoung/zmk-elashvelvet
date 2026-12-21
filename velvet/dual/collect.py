@@ -12,6 +12,7 @@ def collect(mode, build, output):
     src = Path(build) / artifact / "zephyr"
     cfg = (src / ".config").read_text().splitlines()
     required = [
+        "CONFIG_ZMK_SLEEP=y", "CONFIG_POWEROFF=y", "CONFIG_ZMK_KSCAN_GPIO_MATRIX=y",
         "CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=6000",
         "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096",
         "CONFIG_HW_STACK_PROTECTION=y", "CONFIG_MPU_STACK_GUARD=y",
@@ -58,6 +59,9 @@ def collect(mode, build, output):
     required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
+    required_symbols.append("velvet_arm_matrix_wake")
+    matrix = (src / "zephyr.dts").read_text().split("kscan0: kscan {", 1)[1].split("};", 1)[0]
+    assert "wakeup-source;" in matrix and 'diode-direction = "col2row";' in matrix
     for name in required_symbols:
         assert re.search(r"\b" + name + r"\b", symbols), (artifact, name)
     output = Path(output)

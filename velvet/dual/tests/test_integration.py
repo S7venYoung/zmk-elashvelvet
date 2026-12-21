@@ -18,7 +18,7 @@ def load(name, path):
 
 def test_patch_contract(app):
     patch = load("velvet_patch", ROOT / "velvet/dual/patch_zmk.py")
-    paths = ["src/main.c", "src/physical_layouts.c",
+    paths = ["src/main.c", "src/physical_layouts.c", "src/activity.c",
              "src/split/bluetooth/peripheral.c", "src/split/bluetooth/central.c"]
     originals = {path: (app / path).read_text() for path in paths}
     with tempfile.TemporaryDirectory() as temporary:
@@ -33,7 +33,10 @@ def test_patch_contract(app):
         assert once == {path: (copy / path).read_text() for path in paths}
         assert "velvet_link_start" in once["src/main.c"]
         assert "velvet_dual_matrix_event" in once["src/physical_layouts.c"]
-        for name in paths[2:]:
+        activity = once["src/activity.c"]
+        assert activity.index("zmk_pm_suspend_devices()") < activity.index("velvet_arm_matrix_wake();") < activity.index("sys_poweroff();")
+        assert activity.index("zmk_pm_resume_devices();") < activity.index("(void)note_activity();")
+        for name in paths[3:]:
             assert once[name] == originals[name]
     assert {path: (app / path).read_text() for path in paths} == originals
 

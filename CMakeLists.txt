@@ -39,3 +39,7 @@ endif()
 if(CONFIG_ZMK_SPLIT_BLE AND (CONFIG_VELVET_DUAL_LEFT OR (CONFIG_VELVET_DUAL_RIGHT AND CONFIG_VELVET_DUAL_SLOT EQUAL 0)))
   target_sources(app PRIVATE velvet/dual/src/peripheral_security.c)
 endif()
+
+if(CONFIG_ZMK_SLEEP AND (CONFIG_VELVET_DUAL_LEFT OR CONFIG_VELVET_DUAL_RIGHT))
+  target_sources(app PRIVATE velvet/dual/src/matrix_wake.c)
+endif()

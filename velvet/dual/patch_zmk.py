@@ -20,6 +20,16 @@ def patch(app):
     extern void velvet_link_start(void);
     velvet_link_start();
 #endif /* VELVET_LINK_START */""", "VELVET_LINK_START")
+    replace(app / "src/activity.c", "        sys_poweroff();", """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+        extern void velvet_arm_matrix_wake(void);
+        (void)irq_lock();
+        velvet_arm_matrix_wake();
+#endif /* VELVET_WAKE_ARM */
+        sys_poweroff();""", "VELVET_WAKE_ARM")
+    replace(app / "src/activity.c", "            zmk_pm_resume_devices();", """            zmk_pm_resume_devices();
+            /* VELVET_WAKE_ABORT: a failed suspend already notified ESB of sleep. */
+            (void)note_activity();""", "VELVET_WAKE_ABORT")
     anchor = "        bool pressed = (ev.state == ZMK_KSCAN_EVENT_STATE_PRESSED);"
     replace(app / "src/physical_layouts.c", anchor, anchor + """
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
