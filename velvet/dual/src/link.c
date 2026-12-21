@@ -109,7 +109,22 @@ uint32_t velvet_route_diag(void) {
 }
 bool velvet_scanning(void);
 bool velvet_scanning(void) { return atomic_get(&scanning) != 0; }
-static bool scan_started, own_scan, callback_registered;
+static bool own_scan, callback_registered;
+enum scan_mode { SCAN_OFF, SCAN_NORMAL, SCAN_BOOT };
+static atomic_t scan_goal, scan_stage, route_ticks;
+static K_SEM_DEFINE(scan_changed, 0, 1);
+static void request_scan(enum scan_mode mode) {
+    atomic_set(&scan_goal, mode);
+    k_sem_give(&scan_changed);
+}
+
+void velvet_left_progress(uint32_t *out);
+void velvet_left_progress(uint32_t *out) {
+    out[0] = atomic_get(&route_ticks);
+    out[1] = atomic_get(&scan_stage);
+    out[2] = atomic_get(&link_retries);
+    out[3] = atomic_get(&route_error);
+}
 extern bool velvet_esb_connected(void);
 
 /* Only a proven ACK advances this counter. A no-ACK TX completion can
@@ -173,30 +188,54 @@ static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_si
     if (velvet_target_ready() && !target) k_work_reschedule(&select_work, K_NO_WAIT);
 }
 static struct bt_le_scan_cb scan_callbacks = {.recv = scan_recv};
-static void start_scan(bool discovery) {
-    const struct bt_le_scan_param param = {
-        .type = BT_LE_SCAN_TYPE_PASSIVE,
-        .interval = 48, .window = discovery ? 48 : 24,
-    };
-    int err = bt_le_scan_start(&param, NULL);
-    if (err && err != -EALREADY) {
-        atomic_set(&route_error, err);
-        return;
+/* HCI start/stop may wait for a controller response. Never let that block
+ * ESB keepalives, ACK expiry, or session recovery on the system workqueue.
+ * Coalesce requests while in HCI and always apply the most recent goal. */
+static void scan_thread(void *a, void *b, void *c) {
+    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+    enum scan_mode active = SCAN_OFF;
+    for (;;) {
+        k_sem_take(&scan_changed, K_FOREVER);
+        enum scan_mode goal = atomic_get(&scan_goal);
+        if (active == goal) continue;
+        if (own_scan) {
+            atomic_set(&scan_stage, 3);
+            int err = bt_le_scan_stop();
+            if (err && err != -EALREADY) {
+                atomic_set(&route_error, err);
+                atomic_set(&scan_stage, 4);
+                continue;
+            }
+        }
+        active = SCAN_OFF;
+        own_scan = false;
+        atomic_set(&scanning, 0);
+        atomic_set(&scan_stage, 0);
+        goal = atomic_get(&scan_goal);
+        if (goal == SCAN_OFF) continue;
+        const struct bt_le_scan_param param = {
+            .type = BT_LE_SCAN_TYPE_PASSIVE,
+            .interval = 48, .window = goal == SCAN_BOOT ? 48 : 24,
+        };
+        atomic_set(&scan_stage, 1);
+        int err = bt_le_scan_start(&param, NULL);
+        if (err && err != -EALREADY) {
+            atomic_set(&route_error, err);
+            atomic_set(&scan_stage, 5);
+            continue;
+        }
+        own_scan = !err;
+        active = goal;
+        atomic_set(&scanning, 1);
+        atomic_set(&scan_stage, 2);
     }
-    own_scan = !err;
-    scan_started = true;
-    atomic_set(&scanning, 1);
 }
-
-static void stop_own_scan(void) {
-    if (!own_scan || bt_le_scan_stop()) return;
-    scan_started = own_scan = false;
-    atomic_set(&scanning, 0);
-}
+K_THREAD_DEFINE(velvet_scan_tid, 4096, scan_thread, NULL, NULL, NULL, 5, 0, 0);
 
 static void select_host(struct k_work *work) {
     ARG_UNUSED(work);
     int err = 0;
+    atomic_inc(&route_ticks);
     if (!callback_registered) {
         bt_le_scan_cb_register(&scan_callbacks);
         callback_registered = true;
@@ -214,6 +253,7 @@ static void select_host(struct k_work *work) {
     enum velvet_route_step step = velvet_route_step(ready_now, target, live,
         linked, now - discovery_start, lost_ms);
     if (velvet_esb_pending()) {
+        request_scan(SCAN_OFF);
         if (zmk_activity_get_state() != ZMK_ACTIVITY_SLEEP && lost_ms >= 1000u) {
             /* Even a route change may stall before the first START. */
             if (velvet_recover_lost_peer(true, lost_ms)) {
@@ -234,13 +274,14 @@ static void select_host(struct k_work *work) {
             k_work_reschedule(&select_work, K_MSEC(500));
             return;
         }
-        if (velvet_keys_busy()) {
+        /* A held key may delay changing hosts, never repair of this host. */
+        bool changing = step == ROUTE_RETARGET && !velvet_keys_busy();
+        if (!changing && !recover) {
             k_work_reschedule(&select_work, K_MSEC(50));
             return;
         }
         /* Both keepalive and routing run on the system workqueue. Block
          * the old TX path before publishing the new address to MPSL. */
-        bool changing = step == ROUTE_RETARGET;
         uint8_t next = changing ? !target : target;
         velvet_esb_restart(next);
         target = next;
@@ -253,15 +294,15 @@ static void select_host(struct k_work *work) {
             atomic_inc(&link_retries);
         }
         last_proof = radio_start = now;
-        stop_own_scan();
+        request_scan(SCAN_OFF);
         if (changing) velvet_kick_grant();
         else velvet_rebuild_session();
         goto retry;
     }
     if (velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
-        if (!scan_started) start_scan(!ready_now);
+        request_scan(ready_now ? SCAN_NORMAL : SCAN_BOOT);
     } else {
-        stop_own_scan();
+        request_scan(SCAN_OFF);
     }
     if (!velvet_target_ready()) {
         /* The startup scan owns the radio. No keys can go to the previous peer. */
@@ -270,8 +311,7 @@ static void select_host(struct k_work *work) {
             return;
         }
         target = step == ROUTE_START_HOST;
-        stop_own_scan();
-        if (!target && !scan_started) start_scan(false);
+        request_scan(target ? SCAN_OFF : SCAN_NORMAL);
         atomic_set(&ready, 1);
     }
     if (!atomic_get(&radio_started)) {

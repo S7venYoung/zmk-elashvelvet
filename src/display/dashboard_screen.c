@@ -182,7 +182,20 @@ static void refresh(lv_timer_t *timer){
   snprintf(line,sizeof(line),"%s C%u H%u",view.keyboard.connected?"WAIT SYNC":"WAIT LINK",
            (unsigned)v[0],(unsigned)velvet_host_channel());
   text(packed,24,41,line,1);
-  if ((k_uptime_get_32()/2000u)&1u) {
+  extern void velvet_left_progress(uint32_t *out);
+  extern void velvet_grant_progress(uint32_t *out);
+  unsigned page=(now/2000u)%4u;
+  if(page==3u){
+   velvet_grant_progress(v);
+   snprintf(line,sizeof(line),"O%u C%u M%u E%d",(unsigned)(v[0]%1000),(unsigned)(v[1]%1000),
+            (unsigned)v[2],(int)v[3]);
+   if(v[4])snprintf(line,sizeof(line),"MPSL FAULT %u",(unsigned)v[4]);
+  }else if(page==2u){
+   velvet_left_progress(v);
+   velvet_grant_progress(v+4);
+   snprintf(line,sizeof(line),"W%u B%u Q%u P%u",(unsigned)(v[0]%1000),(unsigned)v[1],
+            (unsigned)(v[2]%1000),(unsigned)v[9]);
+  }else if(page==1u){
    snprintf(line,sizeof(line),"D%u R%u I%u X%u",(unsigned)(v[6]%1000),(unsigned)(v[7]%1000),
             (unsigned)(v[8]%1000),(unsigned)(v[9]%1000));
   } else snprintf(line,sizeof(line),"S%u T%u A%u F%u E%d",(unsigned)(v[1]%1000),

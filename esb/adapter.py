@@ -96,15 +96,39 @@ def left_scan_windows(src):
     swap(ts, 'static volatile bool m_sess_open = false;', """static volatile bool m_sess_open = false;
 #include <zephyr/sys/atomic.h>
 static atomic_t scan_pause, rebuild_requested, session_closed;
+static atomic_t grant_opens, grant_closes, grant_error, grant_signal, grant_fault;
 static unsigned renewals;
 extern bool velvet_scan_gap_allowed(void);
 extern bool velvet_esb_pending(void);""")
+    swap(ts, '    switch (signal_type) {', """    atomic_set(&grant_signal, signal_type);
+    if (signal_type == MPSL_TIMESLOT_SIGNAL_OVERSTAYED ||
+        signal_type == MPSL_TIMESLOT_SIGNAL_INVALID_RETURN)
+        atomic_set(&grant_fault, signal_type);
+    switch (signal_type) {""")
+    swap(ts, 'void mpsl_assert_handle(const char *file, int line) {',
+         'void mpsl_assert_handle(const char *file, int line) {\n    atomic_set(&grant_fault, 100 + line);')
+    # The low-priority callbacks can run from a non-sleepable context.
+    # Any queued call will consume the latched close/rebuild state.
+    text = ts.read_text()
+    i = text.index('        // failover with 1ms latency')
+    j = text.index('\n    }\n}', i)
+    ts.write_text(text[:i] + '        atomic_set(&grant_error, err);' + text[j:])
+    swap(ts, '            err = mpsl_timeslot_session_close(id);',
+         '            err = mpsl_timeslot_session_close(id);\n            if (err) atomic_set(&grant_error, err);')
+    swap(ts, '        err = mpsl_timeslot_session_open(mpsl_timeslot_callback, &id);',
+         """        err = mpsl_timeslot_session_open(mpsl_timeslot_callback, &id);
+        if (err) atomic_set(&grant_error, err);
+        else atomic_inc(&grant_opens);""")
+    swap(ts, '    err = mpsl_timeslot_request(id, &timeslot_request_earliest);',
+         """    err = mpsl_timeslot_request(id, &timeslot_request_earliest);
+    if (err && err != -NRF_EAGAIN) atomic_set(&grant_error, err);""")
     # Publish completion after STOPPED has finished, even if close was synchronous.
     start = ts.read_text().index('case MPSL_TIMESLOT_SIGNAL_SESSION_CLOSED:')
     text = ts.read_text()
     end = text.index('            break;', start)
     assert 'set_timeslot_active_status(false);' in text[start:end]
-    ts.write_text(text[:end] + """            atomic_set(&session_closed, 1);
+    ts.write_text(text[:end] + """            atomic_inc(&grant_closes);
+            atomic_set(&session_closed, 1);
             schedule_request(REQ_OPEN_SESSION);
 """ + text[end:])
     anchor = '                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;'
@@ -122,6 +146,16 @@ extern bool velvet_esb_pending(void);""")
 """ + anchor)
     with ts.open('a') as out:
         out.write("""
+void velvet_grant_progress(uint32_t *out);
+void velvet_grant_progress(uint32_t *out) {
+    out[0] = atomic_get(&grant_opens);
+    out[1] = atomic_get(&grant_closes);
+    out[2] = atomic_get(&grant_signal);
+    out[3] = atomic_get(&grant_error);
+    out[4] = atomic_get(&grant_fault);
+    out[5] = (m_sess_open ? 1u : 0u) | (m_in_timeslot ? 2u : 0u) |
+             (atomic_get(&rebuild_requested) ? 4u : 0u) | (velvet_esb_pending() ? 8u : 0u);
+}
 void velvet_rebuild_session(void);
 void velvet_rebuild_session(void) {
     if (!m_sess_open) return;
