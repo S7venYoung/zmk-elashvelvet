@@ -77,6 +77,7 @@ void velvet_link_start(void) {
 #include <zephyr/sys/atomic.h>
 #include <zephyr/init.h>
 #include <zephyr/sys/reboot.h>
+#include <zmk/activity.h>
 
 /* The left uses BLE only to listen for the right's nonconnectable beacon.
  * Bring up the observer before main loads Bluetooth settings. */
@@ -106,8 +107,17 @@ extern bool velvet_esb_connected(void);
 
 /* Only a proven ACK advances this counter. A no-ACK TX completion can
  * leave the hop engine linked even after the right stops receiving. */
-void velvet_ack_proven(void);
-void velvet_ack_proven(void) { atomic_inc(&ack_generation); }
+bool velvet_ack_window(bool proven);
+bool velvet_ack_window(bool proven) {
+    /* Only called by the hop worker, once per TX window. */
+    static uint32_t last;
+    uint32_t now = k_uptime_get_32();
+    if (proven) {
+        last = now;
+        atomic_inc(&ack_generation);
+    }
+    return atomic_get(&ack_generation) != 0 && velvet_ack_fresh(now, last);
+}
 
 bool velvet_target_ready(void) { return atomic_get(&ready) != 0; }
 __attribute__((used, noinline))
@@ -195,7 +205,14 @@ static void select_host(struct k_work *work) {
     /* Missing scan windows must not postpone the loss deadline. */
     enum velvet_route_step step = velvet_route_step(ready_now, target, live,
         linked, now - discovery_start, lost_ms);
-    if (step == ROUTE_REBOOT) {
+    bool recover = ready_now && atomic_get(&radio_started) &&
+                   velvet_recover_lost_peer(generation != 0, lost_ms);
+    if (step == ROUTE_REBOOT || recover) {
+        if (zmk_activity_get_state() == ZMK_ACTIVITY_SLEEP ||
+            generation != atomic_get(&ack_generation)) {
+            k_work_reschedule(&select_work, K_MSEC(500));
+            return;
+        }
         if (velvet_keys_busy()) {
             k_work_reschedule(&select_work, K_MSEC(50));
             return;

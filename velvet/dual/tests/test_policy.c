@@ -50,6 +50,13 @@ int main(void) {
     assert(!velvet_need_scan(true,1,false,2499));
     assert(velvet_need_scan(true,1,false,2500));
     assert(!velvet_need_scan(true,1,true,5000));
+    for (unsigned t=3000;t<5500;t++) assert(!velvet_need_scan(true,1,false,t));
+    assert(velvet_need_scan(true,1,false,5500));
+    assert(velvet_ack_fresh(999,0) && !velvet_ack_fresh(1000,0));
+    assert(velvet_ack_fresh(5,UINT32_MAX-10));
+    assert(!velvet_recover_lost_peer(false,UINT32_MAX));
+    assert(!velvet_recover_lost_peer(true,11999));
+    assert(velvet_recover_lost_peer(true,12000));
     assert(velvet_choose_host(0, false, true) == 0);
     assert(velvet_choose_host(0, true, true) == 1); /* leave Nano for right */
     assert(velvet_choose_host(1, false, true) == 1); /* packet loss is not a mode switch */

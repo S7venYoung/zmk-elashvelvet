@@ -21,6 +21,15 @@ static inline uint8_t velvet_decode_channel(const uint8_t *p, unsigned n) {
 uint8_t velvet_host_channel(void);
 #define VELVET_DISCOVERY_MS 1200u
 #define VELVET_HOST_LEASE_MS 6000u
+/* Keepalive is at most 128 ms apart. Require actual acknowledgements
+ * for channel lock, even when no TX failure interrupt arrives. */
+static inline bool velvet_ack_fresh(uint32_t now, uint32_t last) {
+    return (uint32_t)(now - last) < 1000u;
+}
+static inline bool velvet_recover_lost_peer(bool proven, uint32_t lost_ms) {
+    /* A cold boot clears proof. An absent peer cannot cause a reboot loop. */
+    return proven && lost_ms >= 12000u;
+}
 static inline bool velvet_host_live(bool seen, uint32_t last, uint32_t now) {
     return seen && (uint32_t)(now - last) < VELVET_HOST_LEASE_MS;
 }
@@ -44,7 +53,8 @@ static inline uint32_t velvet_pack_route(unsigned reports, unsigned matches,
  * before passive scanning competes for RADIO again. */
 static inline bool velvet_need_scan(bool ready, bool target, bool connected, uint32_t elapsed) {
     if (!ready) return true;
-    if (target) return !connected && elapsed >= 2500u;
+    if (target) return !connected && elapsed >= 2500u &&
+                       (elapsed - 2500u) % 3000u < 500u;
     /* Nano: let a full 10 x 6 x 32ms ESB sweep complete without passive
      * scanning. Still listen for the host for 500ms in every cycle. */
     return elapsed % (connected ? 2000u : 3000u) < 500u;
