@@ -226,10 +226,17 @@ static void publish_display_ack(struct k_work *work) {
                  (uint32_t)atomic_get(&drawn_count));
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  /* Diagnostic left only: preserve the ACK format, alternate with real draw count. */
- static bool route_sample;
+ static unsigned diag_phase;
  extern uint32_t velvet_route_diag(void);
- route_sample = !route_sample;
- if(route_sample) dash_debug_put32(event.data.relay_event.event_data+8,velvet_route_diag());
+ extern uint32_t velvet_boot_diag(unsigned index);
+ /* Even phases retain real LVGL counts. Alternate route and history samples. */
+ static const uint8_t pages[] = {0,4,5,6,1,2,3,6};
+ unsigned phase = diag_phase++ % (2u * ARRAY_SIZE(pages));
+ if (!(phase & 1u)) {
+  unsigned page = pages[phase / 2u];
+  dash_debug_put32(event.data.relay_event.event_data+8,
+                   page == 6u ? velvet_route_diag() : velvet_boot_diag(page));
+ }
 #endif
  (void)zmk_split_peripheral_report_event(&event);
  k_work_reschedule(&display_ack_work,K_SECONDS(2));

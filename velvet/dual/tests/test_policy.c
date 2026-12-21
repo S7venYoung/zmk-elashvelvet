@@ -68,9 +68,9 @@ int main(void) {
     assert(velvet_route_step(false,0,false,false,1200,0)==ROUTE_START);
     assert(velvet_route_step(false,1,false,false,1200,0)==ROUTE_START);
     assert(velvet_route_step(false,0,true,false,100,100)==ROUTE_START_HOST);
-    assert(velvet_route_step(true,0,true,true,3000,3000)==ROUTE_REBOOT);
+    assert(velvet_route_step(true,0,true,true,3000,3000)==ROUTE_RETARGET);
     assert(velvet_route_step(true,1,false,false,6000,5999)==ROUTE_WAIT);
-    assert(velvet_route_step(true,1,false,false,6000,6000)==ROUTE_REBOOT);
+    assert(velvet_route_step(true,1,false,false,6000,6000)==ROUTE_RETARGET);
     assert(velvet_route_step(true,1,false,true,9000,100)==ROUTE_WAIT);
     assert(velvet_route_step(true,1,true,false,9000,0)==ROUTE_WAIT);
     assert(velvet_pack_route(432,20,5,-5)==0xe15ffffbu);

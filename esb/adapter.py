@@ -97,20 +97,33 @@ def left_scan_windows(src):
 #include <zephyr/sys/atomic.h>
 static atomic_t scan_pause;
 static unsigned renewals;
-extern bool velvet_scan_gap_allowed(void);""")
+extern bool velvet_scan_gap_allowed(void);
+extern bool velvet_esb_pending(void);""")
     anchor = '                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;'
     swap(ts, anchor, """                /* Count across short grants too, not just consecutive extensions. */
                 if (renewals < 35) ++renewals;
-                if (renewals == 35 && velvet_scan_gap_allowed()) {
+                if (velvet_esb_pending() || (renewals == 35 && velvet_scan_gap_allowed())) {
                     renewals = 0;
                     nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE1_MASK);
                     nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE1);
                     set_timeslot_active_status(false);
-                    atomic_set(&scan_pause, 1);
+                    atomic_set(&scan_pause, !velvet_esb_pending());
                     signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
                     return &signal_callback_return_param;
                 }
 """ + anchor)
+    with ts.open('a') as out:
+        out.write("""
+void velvet_kick_grant(void);
+void velvet_kick_grant(void) {
+    /* Active grants end via TIMER0. A stalled idle session may have lost
+     * its request. Only the serialized MPSL worker calls the API. */
+    if (m_sess_open && !m_in_timeslot) {
+        schedule_request(REQ_OPEN_SESSION);
+        schedule_request(REQ_MAKE_REQUEST);
+    }
+}
+""")
     with (src/'esb_link.c').open('a') as out:
         out.write("""
 bool velvet_scan_gap_allowed(void);
@@ -250,11 +263,25 @@ bool velvet_esb_connected(void) { return hop_link_acked(); }
         left_scan_windows(src)
         link = src / 'esb_link.c'
         swap(link, 'static void on_esb_event(const struct esb_evt *event) {',
-             'static atomic_t left_ok, left_fail;\nstatic void on_esb_event(const struct esb_evt *event) {')
+             'static atomic_t left_ok, left_fail, restart_address;\nstatic void on_esb_event(const struct esb_evt *event) {')
         swap(link, '        hop_note_tx_failed();', '        atomic_inc(&left_fail);\n        hop_note_tx_failed();')
         swap(link, '        esb_link_role_tx_succeeded();',
              '        atomic_inc(&left_ok);\n        esb_link_role_tx_succeeded();')
         hop = src / 'hop_peripheral.c'
+        with hop.open('a') as out:
+            out.write("""
+void velvet_hop_reset(void);
+void velvet_hop_reset(void) {
+    atomic_set(&link_acked, 0);
+    atomic_set(&tx_succeeded_since_tick, 0);
+    atomic_set(&tx_failed_since_tick, 0);
+    atomic_set(&noack_sent_since_tick, 0);
+    clear_window_attempts();
+    bad_windows = sweep_windows = 0;
+    degrade_undo_armed = false;
+    hop_start();
+}
+""")
         # A fire-and-forget TX completion cannot establish a link. Missing
         # callbacks must also expire a previously locked channel.
         swap(hop, '    if (failed && !ack_proven) {',
@@ -281,6 +308,11 @@ bool velvet_esb_connected(void) { return hop_link_acked(); }
         swap(src/'esb_link.c', anchor,
              '    extern uint8_t velvet_left_identity(void);\n'
              '    static const uint8_t host_base[] = {' + ','.join(map(str, HOST_ADDRESS)) + '};\n'
-             '    const uint8_t *target_base = velvet_left_identity() ? host_base : base_address;\n'
+             '    int restart = atomic_get(&restart_address);\n'
+             '    const uint8_t *target_base = (restart ? restart - 1 : velvet_left_identity()) ? host_base : base_address;\n'
              '    set_error = esb_set_base_address_0(target_base);')
         swap(src/'esb_link.c', 'esb_set_base_address_1(base_address)', 'esb_set_base_address_1(target_base)')
+        # Do not complete a route change if the radio kept the old address.
+        for name in ('address_length', 'base_address_0', 'base_address_1', 'prefixes', 'rf_channel'):
+            anchor = f'        LOG_DBG("esb_set_{name} returned %d", set_error);'
+            swap(link, anchor, anchor + '\n        return set_error;')

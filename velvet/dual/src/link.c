@@ -76,7 +76,9 @@ void velvet_link_start(void) {
 #else
 #include <zephyr/sys/atomic.h>
 #include <zephyr/init.h>
-#include <zephyr/sys/reboot.h>
+#include <zephyr/drivers/hwinfo.h>
+#include <zephyr/settings/settings.h>
+#include "left_history.inc"
 #include <zmk/activity.h>
 
 /* The left uses BLE only to listen for the right's nonconnectable beacon.
@@ -90,7 +92,11 @@ static int observer_init(void) {
 SYS_INIT(observer_init, APPLICATION, 90);
 
 static atomic_t seen, last_seen, ready;
-static uint8_t target;
+static volatile uint8_t target;
+extern void velvet_esb_restart(uint8_t next);
+extern void velvet_hop_reset(void);
+extern void velvet_kick_grant(void);
+extern bool velvet_esb_pending(void);
 static uint32_t last_proof, discovery_start, radio_start;
 static atomic_t scanning, radio_started;
 extern int esb_link_set_enabled(bool enabled);
@@ -112,6 +118,7 @@ bool velvet_ack_window(bool proven) {
     /* Only called by the hop worker, once per TX window. */
     static uint32_t last;
     uint32_t now = k_uptime_get_32();
+    if (velvet_esb_pending()) return false;
     if (proven) {
         last = now;
         atomic_inc(&ack_generation);
@@ -205,9 +212,14 @@ static void select_host(struct k_work *work) {
     /* Missing scan windows must not postpone the loss deadline. */
     enum velvet_route_step step = velvet_route_step(ready_now, target, live,
         linked, now - discovery_start, lost_ms);
+    if (velvet_esb_pending()) {
+        if (lost_ms >= 1000u && zmk_activity_get_state() != ZMK_ACTIVITY_SLEEP)
+            velvet_kick_grant();
+        goto retry;
+    }
     bool recover = ready_now && atomic_get(&radio_started) &&
                    velvet_recover_lost_peer(generation != 0, lost_ms);
-    if (step == ROUTE_REBOOT || recover) {
+    if (step == ROUTE_RETARGET || recover) {
         if (zmk_activity_get_state() == ZMK_ACTIVITY_SLEEP ||
             generation != atomic_get(&ack_generation)) {
             k_work_reschedule(&select_work, K_MSEC(500));
@@ -217,8 +229,24 @@ static void select_host(struct k_work *work) {
             k_work_reschedule(&select_work, K_MSEC(50));
             return;
         }
-        sys_reboot(SYS_REBOOT_COLD);
-        return;
+        /* Both keepalive and routing run on the system workqueue. Block
+         * the old TX path before publishing the new address to MPSL. */
+        bool changing = step == ROUTE_RETARGET;
+        uint8_t next = changing ? !target : target;
+        velvet_esb_restart(next);
+        target = next;
+        velvet_hop_reset();
+        if (changing) {
+            atomic_inc(&route_changes);
+            atomic_set(&ack_generation, 0);
+            previous = 0;
+        } else {
+            atomic_inc(&link_retries);
+        }
+        last_proof = radio_start = now;
+        stop_own_scan();
+        velvet_kick_grant();
+        goto retry;
     }
     if (velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
         if (!scan_started) start_scan(!ready_now);
@@ -250,6 +278,7 @@ retry:
 }
 __attribute__((used, noinline))
 void velvet_link_start(void) {
+    velvet_record_boot();
     discovery_start = k_uptime_get_32();
     k_work_schedule(&select_work, K_NO_WAIT);
 }

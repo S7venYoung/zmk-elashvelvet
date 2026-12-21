@@ -45,6 +45,15 @@ bool velvet_slot_active(void) {
 #define HOLD_COUNT 8
 static struct esb_payload held[HOLD_COUNT];
 static atomic_t head, tail, left_starts, left_queued, left_error;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+/* Zero means normal operation. A nonzero request encodes address + 1.
+ * Only the MPSL START callback consumes it, after a successful radio setup. */
+
+bool velvet_esb_pending(void);
+bool velvet_esb_pending(void) { return atomic_get(&restart_address) != 0; }
+void velvet_esb_restart(uint8_t next);
+void velvet_esb_restart(uint8_t next) { atomic_set(&restart_address, next + 1); }
+#endif
 void velvet_left_stats(uint32_t *out);
 void velvet_left_stats(uint32_t *out) {
     uint32_t channel = 0;
@@ -65,6 +74,9 @@ static int left_submit(const struct esb_payload *payload) {
 }
 int velvet_slot_send(const struct esb_payload *payload);
 int velvet_slot_send(const struct esb_payload *payload) {
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    if (velvet_esb_pending()) return -EBUSY;
+#endif
     unsigned int put = (unsigned int)atomic_get(&head);
     unsigned int next = (put + 1U) % HOLD_COUNT;
     if (velvet_slot_active() && put == (unsigned int)atomic_get(&tail))
@@ -129,6 +141,13 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     atomic_set(&in_slot, 1);
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     atomic_inc(&left_starts);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    if (velvet_esb_pending()) {
+        /* Do not replay old presses. The next keepalive reconciles the matrix. */
+        atomic_set(&tail, atomic_get(&head));
+        atomic_set(&restart_address, 0);
+    }
+#endif
     while (atomic_get(&head) != atomic_get(&tail)) {
         unsigned int take = (unsigned int)atomic_get(&tail);
         if (left_submit(&held[take])) break;

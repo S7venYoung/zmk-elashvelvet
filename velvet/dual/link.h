@@ -27,7 +27,7 @@ static inline bool velvet_ack_fresh(uint32_t now, uint32_t last) {
     return (uint32_t)(now - last) < 1000u;
 }
 static inline bool velvet_recover_lost_peer(bool proven, uint32_t lost_ms) {
-    /* A cold boot clears proof. An absent peer cannot cause a reboot loop. */
+    /* Only restart a previously confirmed link. Retry at most once per 12 s. */
     return proven && lost_ms >= 12000u;
 }
 static inline bool velvet_host_live(bool seen, uint32_t last, uint32_t now) {
@@ -60,9 +60,8 @@ static inline bool velvet_need_scan(bool ready, bool target, bool connected, uin
     return elapsed % (connected ? 2000u : 3000u) < 500u;
 }
 
-/* Select an address only before the first grant. A route change reboots
- * to discard queued keys. Never resurrect an old host from flash. */
-enum velvet_route_step { ROUTE_WAIT, ROUTE_START, ROUTE_START_HOST, ROUTE_REBOOT };
+/* Apply address changes at the next ESB grant, never in a BLE callback. */
+enum velvet_route_step { ROUTE_WAIT, ROUTE_START, ROUTE_START_HOST, ROUTE_RETARGET };
 static inline enum velvet_route_step velvet_route_step(bool ready, bool target,
         bool live, bool connected, uint32_t boot_ms, uint32_t lost_ms) {
     if (!ready) {
@@ -70,5 +69,5 @@ static inline enum velvet_route_step velvet_route_step(bool ready, bool target,
         return boot_ms < VELVET_DISCOVERY_MS ? ROUTE_WAIT : ROUTE_START;
     }
     if (target && lost_ms < VELVET_HOST_LEASE_MS) return ROUTE_WAIT;
-    return velvet_choose_host(target, live, connected) != target ? ROUTE_REBOOT : ROUTE_WAIT;
+    return velvet_choose_host(target, live, connected) != target ? ROUTE_RETARGET : ROUTE_WAIT;
 }

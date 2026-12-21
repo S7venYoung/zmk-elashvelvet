@@ -28,7 +28,7 @@ def collect(mode, build, output, variant=None):
     else:
         required += ["CONFIG_ZMK_SLEEP=y", "CONFIG_POWEROFF=y"]
     if mode == "left":
-        required += ["CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
+        required += ["CONFIG_HWINFO=y", "CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
                      "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
         start, limit = 0x26000, LAYOUT["SLOT_A_NVS"]
     else:
@@ -66,6 +66,8 @@ def collect(mode, build, output, variant=None):
     required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
+    if mode == "left":
+        required_symbols += ["velvet_esb_restart", "velvet_boot_diag", "velvet_hop_reset"]
     if idle_only:
         assert "velvet_arm_matrix_wake" not in symbols
         required_symbols.append("velvet_ack_window")
