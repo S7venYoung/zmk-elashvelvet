@@ -4,6 +4,23 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "layout.h"
+/* nice!nano Adafruit bootloader 0.9.2: usb_init sets USBD priority 2
+ * (three NVIC priority bits) and enables POWER USB interrupts. A normal
+ * start skips usb_init, even with a cable attached. Never use VBUS alone. */
+#define VELVET_USB_POWER_IRQS (7u << 7)
+#define VELVET_USB_DFU_PRIO (2u << 5)
+#define VELVET_HANDOFF_COOKIE 0xadu
+#define VELVET_DFU_SKIP 0x6du
+enum velvet_handoff { VELVET_DIRECT, VELVET_RESET_ONCE, VELVET_AFTER_RESET };
+static inline enum velvet_handoff velvet_handoff_policy(uint32_t priority, uint32_t enabled,
+                                                        uint32_t gp, uint32_t gp2) {
+    if (gp2 == VELVET_HANDOFF_COOKIE) return VELVET_AFTER_RESET;
+    /* Leave unrelated retention values alone. */
+    if (gp || gp2) return VELVET_DIRECT;
+    bool usb = priority == VELVET_USB_DFU_PRIO ||
+               (enabled & VELVET_USB_POWER_IRQS) == VELVET_USB_POWER_IRQS;
+    return usb ? VELVET_RESET_ONCE : VELVET_DIRECT;
+}
 static inline uint32_t velvet_crc32(const uint8_t *p, size_t len) {
     uint32_t crc = UINT32_MAX;
     while (len--) {

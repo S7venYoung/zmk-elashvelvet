@@ -4,6 +4,16 @@
 #include "../policy.h"
 #include "../link.h"
 int main(void) {
+    assert(velvet_handoff_policy(0,0,0,0)==VELVET_DIRECT);
+    assert(velvet_handoff_policy(0,0x80,0,0)==VELVET_DIRECT);
+    assert(velvet_handoff_policy(0x40,0,0,0)==VELVET_RESET_ONCE);
+    assert(velvet_handoff_policy(0,0x380,0,0)==VELVET_RESET_ONCE);
+    assert(velvet_handoff_policy(0x40,0x380,0,0)==VELVET_RESET_ONCE);
+    assert(velvet_handoff_policy(0x40,0x380,0x57,0)==VELVET_DIRECT);
+    assert(velvet_handoff_policy(0x40,0x380,0,0x21)==VELVET_DIRECT);
+    assert(velvet_handoff_policy(0x40,0x380,0,VELVET_HANDOFF_COOKIE)==VELVET_AFTER_RESET);
+    assert(velvet_handoff_policy(0,0,VELVET_DFU_SKIP,VELVET_HANDOFF_COOKIE)==VELVET_AFTER_RESET);
+    assert(velvet_handoff_policy(0,0,0,VELVET_HANDOFF_COOKIE)==VELVET_AFTER_RESET);
     assert(velvet_legacy_host_name("Velvet46 Right"));
     assert(!velvet_legacy_host_name("Velvet46 Right 2"));
     assert(!velvet_legacy_host_name("Velvet Pro"));
