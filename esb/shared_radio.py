@@ -37,7 +37,7 @@ def patch_radio(driver, timeslot):
     ts = ts.replace('radio_irq_handler(NULL);',
                      'extern void velvet_radio_irq_seen(void); velvet_radio_irq_seen(); radio_irq_handler(NULL);')
     driver.write_text(sdk)
-    timeslot.write_text(ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
+    timeslot.write_text(prefix + ts.replace(disable, '/* MPSL retains RADIO for BLE. */'))
 
 
 def preserve_host_reply(driver, pipes=1):
@@ -102,9 +102,11 @@ static void mpsl_nonpreemptible_thread(void) {
     i = ts.index('    if (call == REQ_OPEN_SESSION)')
     j = ts.index('    enum mpsl_timeslot_call api_call', i)
     ts = ts[:i] + ts[j:]
+    split = ts.index('void zmk_split_esb_timeslot_close_session(void)')
+    prefix, ts = ts[:split], ts[split:]
     original = '    schedule_request(REQ_OPEN_SESSION);\n    schedule_request(REQ_MAKE_REQUEST);'
     if ts.count(original) != 1 or ts.count('    schedule_request(REQ_CLOSE_SESSION);') != 1:
         raise ValueError('Unexpected MPSL session lifecycle')
     ts = ts.replace(original, '    if (m_sess_open) return;\n    m_sess_open = true;\n    schedule_request(REQ_OPEN_SESSION);')
-    timeslot.write_text(ts.replace('    schedule_request(REQ_CLOSE_SESSION);',
+    timeslot.write_text(prefix + ts.replace('    schedule_request(REQ_CLOSE_SESSION);',
                                   '    m_sess_open = false;\n    schedule_request(REQ_CLOSE_SESSION);'))

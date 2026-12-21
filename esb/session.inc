@@ -3,6 +3,35 @@
 static void velvet_session_step(enum mpsl_timeslot_call call) {
     static mpsl_timeslot_session_id_t id = 0xffu;
     int err;
+#ifdef VELVET_LEFT_DISCOVERY
+    /* Only this worker owns id. CLOSED can race with session_close(), so
+     * latch it in the callback and consume it here before any new request. */
+    static bool closing;
+    if (atomic_set(&session_closed, 0)) {
+        closing = false;
+        id = 0xffu;
+        atomic_set(&rebuild_requested, 0);
+        if (m_sess_open) call = REQ_OPEN_SESSION;
+    }
+    if (closing) return;
+    if (call == REQ_CLOSE_SESSION || atomic_get(&rebuild_requested)) {
+        if (id != 0xffu) {
+            closing = true;
+            err = mpsl_timeslot_session_close(id);
+            if (!err) return; /* wait for SESSION_CLOSED */
+            closing = false;
+            if (err != -NRF_ENOENT && err != -NRF_EAGAIN) {
+                LOG_WRN("MPSL close failed: %d", err);
+                k_sleep(K_MSEC(100));
+                schedule_request(REQ_CLOSE_SESSION);
+                return;
+            }
+            id = 0xffu;
+        }
+        atomic_set(&rebuild_requested, 0);
+        call = REQ_OPEN_SESSION;
+    }
+#else
     if (call == REQ_CLOSE_SESSION) {
         if (id == 0xffu) return;
         err = mpsl_timeslot_session_close(id);
@@ -13,6 +42,7 @@ static void velvet_session_step(enum mpsl_timeslot_call call) {
         id = 0xffu;
         return;
     }
+#endif
     if (!m_sess_open) return;
     if (call == REQ_OPEN_SESSION) {
         if (id != 0xffu) return;

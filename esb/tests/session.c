@@ -15,14 +15,16 @@ static void schedule_request(enum mpsl_timeslot_call c) { assert(queued == -1); 
 static int mpsl_timeslot_session_open(int cb, uint8_t *id) {
     assert(cb == 0); opens++; *id = 1; return err;
 }
-static int mpsl_timeslot_session_close(uint8_t id) { assert(id == 1); closes++; return 0; }
+static int close_err;
+static int mpsl_timeslot_session_close(uint8_t id) { assert(id == 1); closes++; return close_err; }
 static int mpsl_timeslot_request(uint8_t id, int *req) {
     assert(id == 1 && req == &timeslot_request_earliest); requests++; return err;
 }
 static int slept;
 static void k_sleep(int ms) { slept += ms; }
 #ifdef VELVET_LEFT_DISCOVERY
-static int scan_pause;
+static int scan_pause, session_closed, rebuild_requested;
+static int atomic_get(int *v) { return *v; }
 static int atomic_set(int *v,int n) { int old=*v; *v=n; return old; }
 #endif
 #include "../session.inc"
@@ -53,10 +55,41 @@ int main(void) {
     drain(REQ_OPEN_SESSION);
     drain(REQ_MAKE_REQUEST);
     assert(requests == 4 && opens == 3);
+#ifdef VELVET_LEFT_DISCOVERY
+    /* No START, TIMER0 or IDLE is needed to initiate a close. */
+    rebuild_requested = 1;
+    velvet_session_step(REQ_OPEN_SESSION);
+    velvet_session_step(REQ_MAKE_REQUEST);
+    velvet_session_step(REQ_OPEN_SESSION);
+    assert(closes == 1 && opens == 3 && requests == 4 && queued == -1);
+    session_closed = 1;
+    velvet_session_step(REQ_OPEN_SESSION);
+    assert(!rebuild_requested && !session_closed && opens == 4);
+    drain(REQ_MAKE_REQUEST);
+    assert(requests == 5);
+    /* Already closed: no callback to wait for. */
+    close_err = -NRF_EAGAIN;
+    rebuild_requested = 1;
+    velvet_session_step(REQ_OPEN_SESSION);
+    drain(REQ_MAKE_REQUEST);
+    assert(closes == 2 && opens == 5 && requests == 6);
+    close_err = 0;
+    rebuild_requested = 1;
+    velvet_session_step(REQ_OPEN_SESSION);
+    m_sess_open = false;
+    session_closed = 1;
+    velvet_session_step(REQ_OPEN_SESSION);
+    assert(closes == 3 && opens == 5 && requests == 6 && queued == -1);
+    opens = requests = closes = 0;
+    m_sess_open = true;
+    velvet_session_step(REQ_OPEN_SESSION);
+    drain(REQ_MAKE_REQUEST);
+#endif
+    int before = opens + requests + closes;
     m_sess_open = false;
     velvet_session_step(REQ_CLOSE_SESSION);
     velvet_session_step(REQ_OPEN_SESSION);
     velvet_session_step(REQ_MAKE_REQUEST);
-    assert(closes == 1 && opens == 3 && requests == 4 && queued == -1);
+    assert(opens + requests + closes == before + 1 && queued == -1);
     puts("MPSL session lifecycle passed");
 }

@@ -95,14 +95,22 @@ def left_scan_windows(src):
     ts = src / 'timeslot.c'
     swap(ts, 'static volatile bool m_sess_open = false;', """static volatile bool m_sess_open = false;
 #include <zephyr/sys/atomic.h>
-static atomic_t scan_pause;
+static atomic_t scan_pause, rebuild_requested, session_closed;
 static unsigned renewals;
 extern bool velvet_scan_gap_allowed(void);
 extern bool velvet_esb_pending(void);""")
+    # Publish completion after STOPPED has finished, even if close was synchronous.
+    start = ts.read_text().index('case MPSL_TIMESLOT_SIGNAL_SESSION_CLOSED:')
+    text = ts.read_text()
+    end = text.index('            break;', start)
+    assert 'set_timeslot_active_status(false);' in text[start:end]
+    ts.write_text(text[:end] + """            atomic_set(&session_closed, 1);
+            schedule_request(REQ_OPEN_SESSION);
+""" + text[end:])
     anchor = '                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;'
     swap(ts, anchor, """                /* Count across short grants too, not just consecutive extensions. */
                 if (renewals < 35) ++renewals;
-                if (velvet_esb_pending() || (renewals == 35 && velvet_scan_gap_allowed())) {
+                if (atomic_get(&rebuild_requested) || velvet_esb_pending() || (renewals == 35 && velvet_scan_gap_allowed())) {
                     renewals = 0;
                     nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE1_MASK);
                     nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE1);
@@ -114,6 +122,12 @@ extern bool velvet_esb_pending(void);""")
 """ + anchor)
     with ts.open('a') as out:
         out.write("""
+void velvet_rebuild_session(void);
+void velvet_rebuild_session(void) {
+    if (!m_sess_open) return;
+    atomic_set(&rebuild_requested, 1);
+    schedule_request(REQ_OPEN_SESSION);
+}
 void velvet_kick_grant(void);
 void velvet_kick_grant(void) {
     /* Active grants end via TIMER0. A stalled idle session may have lost

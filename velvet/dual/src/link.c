@@ -96,6 +96,7 @@ static volatile uint8_t target;
 extern void velvet_esb_restart(uint8_t next);
 extern void velvet_hop_reset(void);
 extern void velvet_kick_grant(void);
+extern void velvet_rebuild_session(void);
 extern bool velvet_esb_pending(void);
 static uint32_t last_proof, discovery_start, radio_start;
 static atomic_t scanning, radio_started;
@@ -213,8 +214,16 @@ static void select_host(struct k_work *work) {
     enum velvet_route_step step = velvet_route_step(ready_now, target, live,
         linked, now - discovery_start, lost_ms);
     if (velvet_esb_pending()) {
-        if (lost_ms >= 1000u && zmk_activity_get_state() != ZMK_ACTIVITY_SLEEP)
-            velvet_kick_grant();
+        if (zmk_activity_get_state() != ZMK_ACTIVITY_SLEEP && lost_ms >= 1000u) {
+            /* Even a route change may stall before the first START. */
+            if (velvet_recover_lost_peer(true, lost_ms)) {
+                last_proof = now;
+                atomic_inc(&link_retries);
+                velvet_rebuild_session();
+            } else {
+                velvet_kick_grant();
+            }
+        }
         goto retry;
     }
     bool recover = ready_now && atomic_get(&radio_started) &&
@@ -245,7 +254,8 @@ static void select_host(struct k_work *work) {
         }
         last_proof = radio_start = now;
         stop_own_scan();
-        velvet_kick_grant();
+        if (changing) velvet_kick_grant();
+        else velvet_rebuild_session();
         goto retry;
     }
     if (velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
