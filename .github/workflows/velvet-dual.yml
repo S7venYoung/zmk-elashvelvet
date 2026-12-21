@@ -3,6 +3,10 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      left_idle_only:
+        description: "Diagnostic: left only, retain idle and skip automatic SYSTEMOFF"
+        type: boolean
+        default: false
       wake_test:
         description: "Velvet only: test deep sleep after 90 seconds on battery"
         type: boolean
@@ -20,8 +24,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [left, dongle, host]
+        mode: ${{ fromJSON(inputs.left_idle_only && '["left"]' || '["left","dongle","host"]') }}
     steps:
+      - if: inputs.left_idle_only && (inputs.wake_test || inputs.host_trace)
+        run: exit 1
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -50,6 +56,8 @@ jobs:
       - if: inputs.wake_test
         run: |
           echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf
+      - if: inputs.left_idle_only
+        run: echo CONFIG_ZMK_SLEEP=n >> velvet/dual/left.conf
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
       - run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
@@ -58,7 +66,17 @@ jobs:
       - if: inputs.wake_test
         run: grep -qx CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 build/*/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
-        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal
+        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal ${{ inputs.left_idle_only && '--idle-only' || '' }}
+      - if: inputs.left_idle_only
+        run: |
+          mkdir -p firmware
+          cp internal/image.uf2 firmware/velvet_left_dongle.uf2
+      - if: inputs.left_idle_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: velvet-left-idle-only
+          path: firmware/velvet_left_dongle.uf2
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: internal-velvet-${{ matrix.mode }}-DO-NOT-FLASH
@@ -76,6 +94,7 @@ jobs:
           path: failure-evidence/
           if-no-files-found: ignore
   selector:
+    if: ${{ !inputs.left_idle_only }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -92,6 +111,7 @@ jobs:
           name: internal-velvet-selector-DO-NOT-FLASH
           path: internal/
   package:
+    if: ${{ !inputs.left_idle_only }}
     needs: [keyboard, selector]
     runs-on: ubuntu-latest
     steps:

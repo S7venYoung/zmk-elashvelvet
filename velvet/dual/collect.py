@@ -6,13 +6,16 @@ import sys
 from package import LAYOUT, read_uf2
 
 
-def collect(mode, build, output):
+def collect(mode, build, output, variant=None):
+    idle_only = variant == "--idle-only"
+    if variant is not None and (not idle_only or mode != "left"):
+        raise ValueError("Only the left supports --idle-only")
     artifact = {"left": "velvet_left_dongle", "dongle": "velvet_right_dongle",
                 "host": "velvet_right_host_internal"}[mode]
     src = Path(build) / artifact / "zephyr"
     cfg = (src / ".config").read_text().splitlines()
     required = [
-        "CONFIG_ZMK_SLEEP=y", "CONFIG_POWEROFF=y", "CONFIG_ZMK_KSCAN_GPIO_MATRIX=y",
+        "CONFIG_ZMK_KSCAN_GPIO_MATRIX=y",
         "CONFIG_ZMK_LOW_PRIORITY_THREAD_STACK_SIZE=6000",
         "CONFIG_SYSTEM_WORKQUEUE_STACK_SIZE=4096",
         "CONFIG_HW_STACK_PROTECTION=y", "CONFIG_MPU_STACK_GUARD=y",
@@ -20,6 +23,10 @@ def collect(mode, build, output):
         "CONFIG_ZMK_BACKLIGHT=y", "CONFIG_ZMK_BACKLIGHT_ON_START=y",
         "# CONFIG_ZMK_WATCHDOG is not set",
     ]
+    if idle_only:
+        required += ["# CONFIG_ZMK_SLEEP is not set", "CONFIG_ZMK_IDLE_TIMEOUT=15000"]
+    else:
+        required += ["CONFIG_ZMK_SLEEP=y", "CONFIG_POWEROFF=y"]
     if mode == "left":
         required += ["CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
                      "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
@@ -59,7 +66,11 @@ def collect(mode, build, output):
     required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
-    required_symbols.append("velvet_arm_matrix_wake")
+    if idle_only:
+        assert "velvet_arm_matrix_wake" not in symbols
+        required_symbols.append("velvet_ack_window")
+    else:
+        required_symbols.append("velvet_arm_matrix_wake")
     matrix = (src / "zephyr.dts").read_text().split("kscan0: kscan {", 1)[1].split("};", 1)[0]
     assert "wakeup-source;" in matrix and 'diode-direction = "col2row";' in matrix
     for name in required_symbols:
