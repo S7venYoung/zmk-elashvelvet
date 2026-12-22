@@ -251,6 +251,15 @@ static void publish_display_ack(struct k_work *work) {
                    page == 6u ? velvet_route_diag() : velvet_boot_diag(page));
  }
 #endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 0 && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+ /* Reuse existing draw-count word only. RX count and theme remain intact. */
+ static unsigned trace_page;
+ extern uint32_t velvet_trace_page(unsigned stage);
+ if (trace_page < 6) {
+  dash_debug_put32(event.data.relay_event.event_data+8, velvet_trace_page(trace_page));
+ }
+ trace_page = (trace_page + 1) % 7;
+#endif
  (void)zmk_split_peripheral_report_event(&event);
  k_work_reschedule(&display_ack_work,K_SECONDS(2));
 }

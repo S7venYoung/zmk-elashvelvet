@@ -82,11 +82,30 @@ static void schedule_action(int requested) {
     action = requested;
     k_work_reschedule(&action_work, K_MSEC(100));
 }
+#if CONFIG_VELVET_DUAL_SLOT == 0 && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+/* 6 down/up, 7 down/up. Last page is aggregate radio failures/flushes.
+ * Only counts, no timing, text or event history. Snapshot with keys up. */
+static atomic_t edges[6][4];
+void velvet_trace(unsigned stage, unsigned col, bool down) {
+    atomic_inc(&edges[stage][2 * col + !down]);
+}
+uint32_t velvet_trace_page(unsigned stage) {
+    uint32_t word = (0xd0u + stage) << 24;
+    for (unsigned i = 0; i < 4; i++) {
+        word |= ((uint32_t)atomic_get(&edges[stage][i]) & 63u) << (6 * i);
+    }
+    return word;
+}
+#endif
+
 /* Physical right top row: hold column 0, add column 5 for two seconds,
  * release both. Independent of keymap/DYA and of the wireless connection. */
 __attribute__((used, noinline))
 bool velvet_dual_matrix_event(uint32_t row, uint32_t col, bool pressed) {
     if (row >= 5 || col >= 6) return false;
+#if CONFIG_VELVET_DUAL_SLOT == 0 && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+    if (!row && col < 2) velvet_trace(2, col, pressed);
+#endif
     if (pressed) k_work_cancel_delayable(&action_work);
     bool toggle;
     bool swallow = velvet_chord_event(&chord, row * 6 + col, pressed,

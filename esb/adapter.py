@@ -221,6 +221,9 @@ bool velvet_keys_busy(void) {
 
 def adapt(mode, module, app, cache=None):
     src = module/'src'
+    if mode == 'dongle':
+        from right_trace import install
+        install(src, app, swap)
     # Cormoran relay events are larger than upstream events. Retain stack checks.
     swap(module/'CMakeLists.txt', '-Wstack-usage=256', '-Wstack-usage=768')
     swap(src/'esb_keepalive.h', '#define ESB_KEEPALIVE_BITMAP_BYTES 8',
