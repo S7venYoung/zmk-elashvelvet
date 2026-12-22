@@ -1,8 +1,42 @@
-# Velvet + Pad 双模 ESB 实验分支
+# Velvet46 + 16Pad 双模 ESB
 
-**仅用于链路测试，ESB 数据未加密或认证。请勿输入敏感信息。** [四端固件、模式切换和验证说明](esb/README.md)
+[**下载 Velvet ESB v0.1.0 预发布版**](https://github.com/S7venYoung/zmk-elashvelvet/releases/tag/velvet-esb-v0.1.0) · [四端迁移与链路诊断](esb/README.md)
 
-本分支首次迁移需要一起更新 Nano、左右手和 Pad。下方历史 BLE 版的单端升级说明不适用于此次迁移。
+适用于 Velvet46 左右手（nRF52840）。[固件源码 4ac20d1](https://github.com/S7venYoung/zmk-elashvelvet/tree/4ac20d1) · [Actions 构建记录](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/50941256439)
+
+**实验版仅供受控环境测试。ESB 链路未加密、未认证，也没有防重放保护。请勿输入密码或使用敏感宏。**
+
+## 下载与升级
+
+下载 `velvet-dual-firmware.zip` 解压，或直接下载下面两个 UF2。先备份 DYA 设置，分别将对应文件复制到各自的启动盘。
+
+| 设备 | 文件 |
+| --- | --- |
+| 左手 | `velvet_left_dongle.uf2` |
+| 右手 | `velvet_right_dongle.uf2`（含 Dongle 和独立模式） |
+
+已使用配套 ESB Nano 的用户只需更新左右手，无需刷 reset。此版本不含 Nano、16Pad 或 Bootloader。旧 BLE 接收器不支持 ESB。右手使用 nice!nano BL 0.6.0 时写入范围不足，请先核对启动盘 INFO_UF2.TXT，勿直接刷入双镜像。
+
+## 模式切换
+
+先按住右手最上排首键，再按住末键（默认 `6` 和 `]`），保持至少 2 秒后松开。左手自动跟随，16Pad 独立切换。
+
+- 独立模式下左手通过 ESB 连右手，右手通过 USB 或蓝牙 Velvet Pro 连电脑。
+- Dongle 模式下左右手各自通过 ESB 连 Nano。
+
+## 改动和实测
+
+左手发送、重试、切换信道和右手独立模式的 ACK 发送统一由 MPSL 授权时隙调度。为无线电关闭等待增加超时退出，避免事件丢失后一直等待。
+
+实机观察到独立模式下左手回包、Velvet Pro 蓝牙连接和显示同步。切回 Dongle 模式后 Nano 收到左右手回包。跨夜唤醒和长期稳定性仍待验证。
+
+首次从 BLE 分体迁移到共用接收器时，需配套 ESB Nano 固件。16Pad 如需加入该接收器，也须使用 ESB 版。
+
+---
+
+## 历史 BLE 版资料
+
+以下下载、升级和连接说明仅供旧版用户查阅。
 
 ## 原版 16Pad 双模数字键盘
 
