@@ -50,6 +50,8 @@ def install(mode):
         topology.write_text(gpio + '\n' + topology.read_text())
     adapt(mode, root / 'zmk-feature-split-esb', app)
     if mode in ('left', 'host'):
+        from grant import bound_disable
+        bound_disable(root / "nrf/subsys/esb/esb.c")
         patch_radio(root / 'nrf/subsys/esb/esb.c',
                     root / 'zmk-feature-split-esb/src/timeslot.c')
     overlay = (HERE / 'radio.overlay').read_text()

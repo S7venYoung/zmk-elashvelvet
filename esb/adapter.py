@@ -247,6 +247,8 @@ def adapt(mode, module, app, cache=None):
     if mode in ('left', 'host'):
         from shared_radio import repair_session
         repair_session(src/'timeslot.c', mode == 'left')
+        from grant import serialize
+        serialize(src, mode, swap)
     if mode == 'host':
         # Start exactly once after BT/settings initialization, not during SYS_INIT.
         swap(src/'esb_link.c',

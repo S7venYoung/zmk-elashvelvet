@@ -39,12 +39,19 @@ bool velvet_slot_active(void) {
     return atomic_get(&in_slot) != 0;
 }
 
-#if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
 /* Preserve left key bursts across short BLE windows. Producer is serialized
  * by submit_payload's IRQ lock. The MPSL callback drains published slots. */
 #define HOLD_COUNT 8
 static struct esb_payload held[HOLD_COUNT];
-static atomic_t head, tail, left_starts, left_queued, left_error;
+static atomic_t head, tail, radio_timeout;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+static atomic_t left_starts, left_queued, left_error, tx_action;
+void velvet_retry_tx(void);
+void velvet_retry_tx(void) { atomic_set(&tx_action, 1); }
+void velvet_drop_tx(void);
+void velvet_drop_tx(void) { atomic_set(&tx_action, 2); }
+#endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
 /* Zero means normal operation. A nonzero request encodes address + 1.
  * Only the MPSL START callback consumes it, after a successful radio setup. */
@@ -53,7 +60,6 @@ bool velvet_esb_pending(void);
 bool velvet_esb_pending(void) { return atomic_get(&restart_address) != 0; }
 void velvet_esb_restart(uint8_t next);
 void velvet_esb_restart(uint8_t next) { atomic_set(&restart_address, next + 1); }
-#endif
 void velvet_left_stats(uint32_t *out);
 void velvet_left_stats(uint32_t *out) {
     uint32_t channel = 0;
@@ -66,12 +72,7 @@ void velvet_left_stats(uint32_t *out) {
     out[5] = atomic_get(&left_error);
     velvet_signal_stats(out + 6);
 }
-static int left_submit(const struct esb_payload *payload) {
-    int err = esb_write_payload(payload);
-    if (err) atomic_set(&left_error, err);
-    else atomic_inc(&left_queued);
-    return err;
-}
+#endif
 int velvet_slot_send(const struct esb_payload *payload);
 int velvet_slot_send(const struct esb_payload *payload) {
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
@@ -79,12 +80,52 @@ int velvet_slot_send(const struct esb_payload *payload) {
 #endif
     unsigned int put = (unsigned int)atomic_get(&head);
     unsigned int next = (put + 1U) % HOLD_COUNT;
-    if (velvet_slot_active() && put == (unsigned int)atomic_get(&tail))
-        return left_submit(payload);
     if (next == (unsigned int)atomic_get(&tail)) return -ENOMEM;
     held[put] = *payload;
     atomic_set(&head, (atomic_val_t)next);
     return 0;
+}
+
+void velvet_radio_timeout(void);
+void velvet_radio_timeout(void) {
+    atomic_set(&radio_timeout, 1);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    atomic_set(&left_error, -ETIMEDOUT);
+#else
+    atomic_set(&last_failure, -ETIMEDOUT);
+#endif
+}
+
+bool velvet_grant_retune(void);
+bool velvet_grant_retune(void) {
+    uint32_t channel;
+    return !velvet_slot_active() || atomic_get(&radio_timeout) ||
+           esb_get_rf_channel(&channel) || channel != hop_current_channel();
+}
+
+/* START and EXTEND_SUCCEEDED run at MPSL priority. No worker or ESB
+ * event IRQ can interrupt a submission or resume one after STOPPED. */
+void velvet_grant_service(void);
+void velvet_grant_service(void) {
+    if (velvet_grant_retune()) return;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    if (velvet_esb_pending()) return;
+    esb_link_apply_pending();
+    int action = atomic_set(&tx_action, 0);
+    if (action == 2) (void)esb_flush_tx();
+    if (action == 1) (void)esb_start_tx();
+#endif
+    unsigned stop = (unsigned)atomic_get(&head);
+    while ((unsigned)atomic_get(&tail) != stop) {
+        unsigned take = (unsigned)atomic_get(&tail);
+        int err = esb_write_payload(&held[take]);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        if (err) atomic_set(&left_error, err);
+        else atomic_inc(&left_queued);
+#endif
+        if (err) break;
+        atomic_set(&tail, (atomic_val_t)((take + 1U) % HOLD_COUNT));
+    }
 }
 #endif
 
@@ -105,6 +146,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     }
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
     atomic_inc(&grants);
+    atomic_set(&radio_timeout, 0);
     int err = esb_init(&saved_radio);
     if (err) {
         atomic_set(&last_failure, err);
@@ -119,6 +161,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     }
     atomic_inc(&starts);
 #elif IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+    atomic_set(&radio_timeout, 0);
     int err = esb_init(&saved_radio);
     if (err) {
         atomic_set(&left_error, err);
@@ -140,6 +183,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
 #endif
     atomic_set(&in_slot, 1);
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
+    atomic_set(&tx_action, 0);
     atomic_inc(&left_starts);
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
     if (velvet_esb_pending()) {
@@ -148,10 +192,8 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
         atomic_set(&restart_address, 0);
     }
 #endif
-    while (atomic_get(&head) != atomic_get(&tail)) {
-        unsigned int take = (unsigned int)atomic_get(&tail);
-        if (left_submit(&held[take])) break;
-        atomic_set(&tail, (atomic_val_t)((take + 1U) % HOLD_COUNT));
-    }
+#endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+    velvet_grant_service();
 #endif
 }
