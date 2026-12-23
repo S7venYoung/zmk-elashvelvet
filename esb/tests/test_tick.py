@@ -81,6 +81,7 @@ enum { NRF_TIMER_EVENT_COMPARE0, NRF_TIMER_EVENT_COMPARE1, NRF_TIMER_EVENT_COMPA
 """
 MAIN = r"""
 void *__ptr__radio_dynamic_irq_handler;
+void velvet_radio_irq_seen(void) {} /* added by shared_radio.patch_radio */
 static bool retune, active, extend_ok = true;
 static unsigned served, starts, stops;
 static uint32_t last_service, worst;
