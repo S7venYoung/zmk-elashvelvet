@@ -29,7 +29,7 @@ endif()
 if(CONFIG_VELVET_DUAL_RIGHT)
   target_sources(app PRIVATE velvet/dual/src/mode_switch.c)
   if(CONFIG_VELVET_DUAL_SLOT EQUAL 1)
-    target_sources(app PRIVATE velvet/dual/src/link.c velvet/dual/src/recovery.c src/display/dashboard_bridge.c)
+    target_sources(app PRIVATE velvet/dual/src/link.c velvet/dual/src/recovery.c velvet/dual/src/auto_host.c src/display/dashboard_bridge.c)
   endif()
 endif()
 # Dongle and standalone mode share one DYA keymap; see src/keymap_sync/README.md.

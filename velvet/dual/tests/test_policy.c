@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include "../policy.h"
 #include "../link.h"
+#include "../auto.h"
 int main(void) {
     assert(!velvet_stalled(8999, 1000) && velvet_stalled(9000, 1000));
     assert(!velvet_stalled(1000, UINT32_MAX - 1000) && velvet_stalled(8000, UINT32_MAX - 1000));
@@ -29,6 +30,34 @@ int main(void) {
     words[1] = ~words[0]; assert(velvet_read_mode(words, 8) == 1);
     words[2] = VELVET_MODE_MAGIC; words[3] = ~words[2]; assert(velvet_read_mode(words, 8) == 0);
     words[4] = 0x12345678; words[5] = ~words[4]; assert(velvet_read_mode(words, 8) == 0);
+    /* A manual choice reads as standalone, and a release keeps the mode. */
+    words[4] = VELVET_MODE_MAGIC | 1 | VELVET_MODE_HOLD; words[5] = ~words[4];
+    assert(velvet_read_mode(words, 8) == 1 && velvet_read_record(words, 8) == 3);
+    words[6] = VELVET_MODE_MAGIC | 1; words[7] = ~words[6];
+    assert(velvet_read_mode(words, 8) == 1 && velvet_read_record(words, 8) == 1);
+    words[6] = VELVET_MODE_MAGIC | VELVET_MODE_HOLD; words[7] = ~words[6];
+    assert(velvet_read_record(words, 8) == 3); /* Hold without standalone is not valid. */
+    /* Leaving Dongle mode. */
+    assert(!velvet_dongle_lost(true, 5999, 0) && velvet_dongle_lost(true, 6000, 0));
+    assert(!velvet_dongle_lost(false, 9999, 0) && velvet_dongle_lost(false, 10000, 0));
+    assert(!velvet_dongle_lost(true, 5, UINT32_MAX - 10));
+    /* Only the Nano's own frame counts, not other scanner broadcasts. */
+    uint8_t frame[17] = {0xff, 0xff, 0xab, 0xce, 1};
+    assert(velvet_is_nano_frame(frame, 17) && !velvet_is_nano_frame(frame, 16));
+    frame[3] = 0xcd; assert(!velvet_is_nano_frame(frame, 17));
+    /* Plugged in: follow at once. Chosen by hand: wait for unplug, then follow. */
+    uint8_t misses = 0;
+    assert(velvet_presence(&misses, false, true) == VELVET_GO_DONGLE);
+    for (int i = 0; i < 9; i++) assert(velvet_presence(&misses, false, false) == VELVET_STAY);
+    misses = 0;
+    for (int i = 0; i < 9; i++) assert(velvet_presence(&misses, true, true) == VELVET_STAY);
+    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
+    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
+    assert(velvet_presence(&misses, true, true) == VELVET_STAY); /* Two misses are not an unplug. */
+    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
+    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
+    assert(velvet_presence(&misses, true, false) == VELVET_RELEASE_HOLD);
+    assert(velvet_presence(&misses, false, true) == VELVET_GO_DONGLE);
     assert(velvet_vector_valid(0x20040000, 0x27009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040004, 0x27009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040000, 0x26009, 0x27000, 0x28000));

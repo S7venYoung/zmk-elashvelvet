@@ -23,6 +23,7 @@ static int mpsl_timeslot_request(uint8_t id, int *req) {
 static int slept;
 static void k_sleep(int ms) { slept += ms; }
 #ifdef VELVET_LEFT_DISCOVERY
+#define VELVET_SCAN_GAP_MS 35
 static int scan_wake;
 static int k_sem_take(int *s,int ms) { assert(s == &scan_wake); slept += ms; return -1; }
 static int scan_pause, session_closed, rebuild_requested;

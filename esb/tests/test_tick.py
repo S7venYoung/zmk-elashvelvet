@@ -1,10 +1,11 @@
-"""Run the patched left MPSL callback against a simulated TIMER0."""
+"""Run the patched left or right-host MPSL callback against a simulated TIMER0."""
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 ts = Path(sys.argv[1]).resolve()
+host = sys.argv[2:] == ["host"]
 STUB = r"""
 #pragma once
 #include <assert.h>
@@ -143,6 +144,33 @@ int main(void) {
     puts("Left tick: 1 ms service, prompt retune, refused extension and close passed");
 }
 """
+HOST_MAIN = r"""
+static bool scanning;
+bool velvet_host_scanning(void) { return scanning; }
+int main(void) {
+    zmk_split_esb_timeslot_init(owner);
+    m_sess_open = true;
+    /* Normal use: the grant is extended without a gap. */
+    start();
+    assert(run(1000000) == -1 && starts == 1 && !stops && !scan_pause);
+    /* Looking for the Nano: end after about 20 ms and ask for a pause. */
+    scanning = true;
+    start();
+    assert(run(100000) == MPSL_TIMESLOT_SIGNAL_ACTION_END);
+    assert(now > 15000 && now < 25000 && !active && scan_pause && !(events & inten));
+    /* The count starts over in the next grant. */
+    scan_pause = 0;
+    start();
+    assert(run(100000) == MPSL_TIMESLOT_SIGNAL_ACTION_END && now > 15000 && now < 25000 && scan_pause);
+    /* A key ends the search: no more gaps. */
+    scan_pause = 0; scanning = false;
+    start();
+    assert(run(1000000) == -1 && active && !scan_pause);
+    puts("Right host: uninterrupted grants, and 20 ms grants only while searching passed");
+}
+"""
+if host:
+    MAIN = MAIN[:MAIN.index("int main(void) {")] + HOST_MAIN
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     (root / "stub.h").write_text(STUB)

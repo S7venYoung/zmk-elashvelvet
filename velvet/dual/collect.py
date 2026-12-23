@@ -40,7 +40,8 @@ def collect(mode, build, output, variant=None):
         if slot:
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
                          "CONFIG_ZMK_SPLIT_ESB=y",
-                         "CONFIG_BT_MAX_PAIRED=5", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2"]
+                         "CONFIG_BT_MAX_PAIRED=5", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2",
+                         "CONFIG_BT_OBSERVER=y"]
             for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
                             "RUNTIME_TAPDANCE_STUDIO_RPC", "RUNTIME_MACRO_STUDIO_RPC",
                             "RUNTIME_COMBO_STUDIO_RPC", "DEVICE_INFO_STUDIO_RPC",
@@ -66,7 +67,7 @@ def collect(mode, build, output, variant=None):
     required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start",
-                             "velvet_recovery_record"]
+                             "velvet_recovery_record", "velvet_auto_run"]
     if mode in ("host", "dongle"):
         required_symbols.append("ks_page_store")
     if mode == "left":

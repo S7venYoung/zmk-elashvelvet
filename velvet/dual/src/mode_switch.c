@@ -13,6 +13,7 @@
 #include <pb_encode.h>
 #endif
 #include "../policy.h"
+#include "../auto.h"
 #if CONFIG_VELVET_DUAL_SLOT == 1
 #include <zmk/endpoints.h>
 #include "../../../src/keymap_sync/ks_host.h"
@@ -27,6 +28,8 @@ BUILD_ASSERT(FIXED_PARTITION_SIZE(storage_partition) ==
 BUILD_ASSERT(FIXED_PARTITION_OFFSET(storage_partition) ==
              (CONFIG_VELVET_DUAL_SLOT ? VELVET_SLOT_B_NVS : VELVET_SLOT_A_NVS));
 static int action, last_error;
+/* Goes into the journal with standalone mode. */
+static bool hold_next;
 #if IS_ENABLED(CONFIG_ZMK_STUDIO)
 static uint8_t response[32];
 static size_t response_size;
@@ -43,10 +46,11 @@ static bool image_ready(unsigned mode) {
     return velvet_vector_valid(v[0], v[1], base, base + d->length) &&
            velvet_crc32((const void *)base, d->length) == d->crc;
 }
-static int store_mode(unsigned mode) {
+static int store_mode(unsigned mode, bool hold) {
     const struct device *flash = FIXED_PARTITION_DEVICE(velvet_dual_mode);
     if (!device_is_ready(flash)) return -ENODEV;
-    uint32_t record[2] = {VELVET_MODE_MAGIC | mode, ~(VELVET_MODE_MAGIC | mode)};
+    uint32_t value = VELVET_MODE_MAGIC | mode | (mode && hold ? VELVET_MODE_HOLD : 0);
+    uint32_t record[2] = {value, ~value};
     uint32_t old[2]; off_t at;
     for (at = VELVET_MODE_JOURNAL; at < VELVET_MODE_JOURNAL + VELVET_PAGE_SIZE; at += 8) {
         int err = flash_read(flash, at, old, sizeof(old));
@@ -75,7 +79,7 @@ static void perform_action(struct k_work *work) {
         /* Release held keys first: the export may take a moment. */
         if (!err) { zmk_endpoint_clear_reports(); ks_before_mode_switch(); }
 #endif
-        if (!err) err = store_mode(next);
+        if (!err) err = store_mode(next, hold_next);
     }
     last_error = err;
     if (err) { LOG_ERR("Mode/boot request failed: %d", err); return; }
@@ -89,16 +93,73 @@ static void schedule_action(int requested) {
     action = requested;
     k_work_reschedule(&action_work, K_MSEC(100));
 }
+#if CONFIG_VELVET_DUAL_SLOT == 1
+bool velvet_mode_held(void) {
+    return velvet_read_record((const void *)VELVET_MODE_JOURNAL, VELVET_PAGE_SIZE / 4) &
+           VELVET_MODE_HOLD;
+}
+static void release_hold(struct k_work *work) {
+    ARG_UNUSED(work);
+    int err = store_mode(1, false);
+    if (err) LOG_WRN("Mode hold not released: %d", err);
+}
+static K_WORK_DEFINE(release_work, release_hold);
+void velvet_auto_release_hold(void) { k_work_submit(&release_work); }
+void velvet_auto_go_dongle(void) { schedule_action(1); }
+#else
+/* Leave Dongle mode when a key is pressed and the Nano stays unreachable.
+ * Without a key nothing happens, so an idle keyboard never restarts. */
+extern bool velvet_esb_connected(void);
+static uint32_t last_ok;
+static bool linked_once;
+static void watch_link(struct k_work *work);
+static void fall_back(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(watch_work, watch_link);
+static K_WORK_DELAYABLE_DEFINE(fallback_work, fall_back);
+static void watch_link(struct k_work *work) {
+    ARG_UNUSED(work);
+    if (velvet_esb_connected()) {
+        last_ok = k_uptime_get_32();
+        linked_once = true;
+    }
+    k_work_reschedule(&watch_work, K_MSEC(250));
+}
+static bool dongle_lost(void) {
+    return !velvet_esb_connected() && velvet_dongle_lost(linked_once, k_uptime_get_32(), last_ok);
+}
+__attribute__((used, noinline))
+static void fall_back(struct k_work *work) {
+    ARG_UNUSED(work);
+    if (!dongle_lost()) return;
+    if (chord.held) { /* Also lets the mode shortcut finish first. */
+        k_work_reschedule(&fallback_work, K_MSEC(50));
+        return;
+    }
+    /* Never reached since power-on: do not bounce back to a Nano that is
+     * visible but does not answer. */
+    hold_next = !linked_once;
+    action = 1;
+    k_work_reschedule(&action_work, K_NO_WAIT);
+}
+static int watch_init(void) {
+    k_work_schedule(&watch_work, K_NO_WAIT);
+    return 0;
+}
+SYS_INIT(watch_init, APPLICATION, 95);
+#endif
 /* Physical right top row: hold column 0, add column 5 for two seconds,
  * release both. Independent of keymap/DYA and of the wireless connection. */
 __attribute__((used, noinline))
 bool velvet_dual_matrix_event(uint32_t row, uint32_t col, bool pressed) {
     if (row >= 5 || col >= 6) return false;
     if (pressed) k_work_cancel_delayable(&action_work);
+#if CONFIG_VELVET_DUAL_SLOT == 0
+    if (pressed && dongle_lost()) k_work_schedule(&fallback_work, K_MSEC(VELVET_FALLBACK_CONFIRM_MS));
+#endif
     bool toggle;
     bool swallow = velvet_chord_event(&chord, row * 6 + col, pressed,
                                       k_uptime_get(), &toggle);
-    if (toggle) schedule_action(1);
+    if (toggle) { hold_next = true; schedule_action(1); }
     return swallow;
 }
 #if IS_ENABLED(CONFIG_ZMK_STUDIO)
@@ -121,7 +182,7 @@ static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
 #endif
     }
     response_size = 16;
-    if (req->payload.bytes[1] == 2) schedule_action(1);
+    if (req->payload.bytes[1] == 2) { hold_next = true; schedule_action(1); }
     memset(response, 0, sizeof(response)); response[0] = 1;
 #if CONFIG_VELVET_DUAL_SLOT == 1
     extern void velvet_esb_diagnostics(uint8_t *out);
@@ -131,6 +192,7 @@ static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
 #endif
     response[1] = CONFIG_VELVET_DUAL_SLOT;
     response[2] = velvet_read_mode((const void *)VELVET_MODE_JOURNAL, VELVET_PAGE_SIZE / 4);
+    response[3] = velvet_read_record((const void *)VELVET_MODE_JOURNAL, VELVET_PAGE_SIZE / 4) >> 1;
     sys_put_le32((uint32_t)last_error, response + 4);
     sys_put_le32(k_uptime_get_32(), response + 8);
     res->funcs.encode = encode_info; res->arg = NULL; return true;

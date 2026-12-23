@@ -226,6 +226,31 @@ bool velvet_recently_typed(void) {
 """)
 
 
+def host_scan_windows(src):
+    """Give BLE 25 ms after every 20 ms of ESB, only while looking for the Nano."""
+    ts = src / 'timeslot.c'
+    swap(ts, 'static volatile bool m_sess_open = false;', """static volatile bool m_sess_open = false;
+#include <zephyr/sys/atomic.h>
+static atomic_t scan_pause;
+static K_SEM_DEFINE(scan_wake, 0, 1);
+void velvet_wake_radio(void);
+void velvet_wake_radio(void) { k_sem_give(&scan_wake); }
+extern bool velvet_host_scanning(void);""")
+    anchor = '                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;'
+    swap(ts, anchor, """                static unsigned scan_grants;
+                if (!velvet_host_scanning()) scan_grants = 0;
+                else if (++scan_grants >= 4) {
+                    scan_grants = 0;
+                    nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE1_MASK);
+                    nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE1);
+                    set_timeslot_active_status(false);
+                    atomic_set(&scan_pause, 1);
+                    signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+                    return &signal_callback_return_param;
+                }
+""" + anchor)
+
+
 def adapt(mode, module, app, cache=None):
     src = module/'src'
     # Cormoran relay events are larger than upstream events. Retain stack checks.
@@ -257,6 +282,7 @@ def adapt(mode, module, app, cache=None):
         from grant import serialize
         serialize(src, mode, swap)
     if mode == 'host':
+        host_scan_windows(src)
         # Start exactly once after BT/settings initialization, not during SYS_INIT.
         swap(src/'esb_link.c',
              '    zmk_split_esb_timeslot_init(ownership);\n    zmk_split_esb_timeslot_open_session();\n    hop_start();',

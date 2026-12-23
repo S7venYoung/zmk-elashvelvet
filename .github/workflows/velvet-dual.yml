@@ -71,6 +71,9 @@ jobs:
           cc -std=gnu11 -Wall -Werror esb/tests/edges.c -o /tmp/edges && /tmp/edges
           python3 velvet/dual/tests/test_left_recovery.py
           python3 esb/tests/test_tick.py dependencies/zmk-feature-split-esb/src/timeslot.c
+      - if: matrix.mode == 'host'
+        name: Test the search gaps against the patched sources
+        run: python3 esb/tests/test_tick.py dependencies/zmk-feature-split-esb/src/timeslot.c host
       - if: inputs.wake_test
         run: |
           echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf

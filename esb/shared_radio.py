@@ -85,6 +85,7 @@ def repair_session(timeslot, left):
     start = ts.index('static void mpsl_nonpreemptible_thread(void) {')
     end = ts.index('void zmk_split_esb_timeslot_close_session(void)', start)
     worker = Path(__file__).with_name('session.inc').read_text()
+    worker = f'#define VELVET_SCAN_GAP_MS {35 if left else 25}\n' + worker
     if left:
         worker = '#define VELVET_LEFT_DISCOVERY 1\n' + worker
     worker += """

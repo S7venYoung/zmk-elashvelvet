@@ -29,15 +29,21 @@ static inline uint32_t velvet_crc32(const uint8_t *p, size_t len) {
     }
     return ~crc;
 }
+/* Bit 0: mode. Bit 1, standalone only: stay until the Nano has gone away once. */
+#define VELVET_MODE_HOLD 2u
 static inline bool velvet_mode_record_valid(uint32_t a, uint32_t b) {
-    return (a == VELVET_MODE_MAGIC || a == (VELVET_MODE_MAGIC | 1u)) && b == ~a;
+    return (a == VELVET_MODE_MAGIC || a == (VELVET_MODE_MAGIC | 1u) ||
+            a == (VELVET_MODE_MAGIC | 1u | VELVET_MODE_HOLD)) && b == ~a;
+}
+static inline unsigned velvet_read_record(const volatile uint32_t *words, size_t count) {
+    unsigned record = 0;
+    for (size_t i = 0; i + 1 < count; i += 2) {
+        if (velvet_mode_record_valid(words[i], words[i + 1])) record = words[i] & 3u;
+    }
+    return record;
 }
 static inline unsigned velvet_read_mode(const volatile uint32_t *words, size_t count) {
-    unsigned mode = 0;
-    for (size_t i = 0; i + 1 < count; i += 2) {
-        if (velvet_mode_record_valid(words[i], words[i + 1])) mode = words[i] & 1u;
-    }
-    return mode;
+    return velvet_read_record(words, count) & 1u;
 }
 static inline bool velvet_vector_valid(uint32_t sp, uint32_t pc, uint32_t base, uint32_t end) {
     return sp > 0x20000000u && sp <= 0x20040000u && !(sp & 7u) &&
