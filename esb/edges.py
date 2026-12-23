@@ -23,7 +23,7 @@ static void append_edges(uint8_t *p, int edge) {
 BUILD_ASSERT(ESB_KEEPALIVE_BASE_LENGTH+EDGE_BYTES<=CONFIG_ZMK_SPLIT_ESB_MAX_PAYLOAD);''')
         swap(file, '    return peripheral_keepalive_fill(out, out_size, state, hop_link_cost_x10(), motion_totals,','''    uint8_t n=peripheral_keepalive_fill(out, out_size, state, hop_link_cost_x10(), motion_totals,''')
         swap(file, '                         motion_count);\n}', '''                         motion_count);
-    if (n==ESB_KEEPALIVE_BASE_LENGTH && n+EDGE_BYTES<=out_size) {
+    if (n==ESB_KEEPALIVE_BASE_LENGTH && (size_t)n+EDGE_BYTES<=out_size) {
         k_spinlock_key_t lock=k_spin_lock(&history_lock);
         memcpy(out+ESB_KEEPALIVE_BITMAP_OFFSET, peripheral_pressed_bitmap(), ESB_KEEPALIVE_BITMAP_BYTES);
         append_edges(out+n,-1);
