@@ -1,153 +1,193 @@
-# Velvet46 + 16Pad 双模 ESB
+# Velvet46 + Pad16 · ESB 双模分体固件
 
-[**下载 Velvet ESB v0.1.0 预发布版**](https://github.com/S7venYoung/zmk-elashvelvet/releases/tag/velvet-esb-v0.1.0) · [四端迁移与链路诊断](esb/README.md)
+基于 ZMK 的 2.4 GHz ESB 分体键盘固件。Velvet46 右手和 Pad16 各装两套镜像，用组合键在“接收器”和“独立”模式之间切换，两种模式共用一份 DYA 键位。
 
-适用于 Velvet46 左右手（nRF52840）。[固件源码 4ac20d1](https://github.com/S7venYoung/zmk-elashvelvet/tree/4ac20d1) · [Actions 构建记录](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/50941256439)
+> **ESB 链路没有加密、认证和防重放保护。** 不要输入密码，也不要使用含密码的宏。附近使用相同地址的键盘会互相串键。
 
-**实验版仅供受控环境测试。ESB 链路未加密、未认证，也没有防重放保护。请勿输入密码或使用敏感宏。**
+**目录**：[特性](#特性) · [先更新 Bootloader](#先更新-bootloader) · [刷固件](#刷固件) · [使用](#使用) · [其他键盘怎么用](#其他键盘怎么用) · [构建](#构建) · [文档](#文档)
 
-## 下载与升级
+## 特性
 
-下载 `velvet-dual-firmware.zip` 解压，或直接下载下面两个 UF2。先备份 DYA 设置，分别将对应文件复制到各自的启动盘。
-
-| 设备 | 文件 |
+| 特性 | 说明 |
 | --- | --- |
-| 左手 | `velvet_left_dongle.uf2` |
-| 右手 | `velvet_right_dongle.uf2`（含 Dongle 和独立模式） |
+| 双模切换 | Dongle 模式：左手、右手、Pad 各自连 Nano 接收器。独立模式：右手直接连电脑并接收左手，Pad 直接连电脑 |
+| 左手自动跟随 | 右手切换模式后，左手自动改连右手或 Nano，不用配对 |
+| 低延迟和防丢键 | 左手每 1 ms 处理一次发送；未确认的按键最长重发 150 ms，接收端按序号补漏和去重 |
+| 共用键位 | 键位、宏（前 4 个）、组合键（前 4 个）和 16 个 Tap Dance 在两种模式间同步 |
+| DYA Studio | 改键、宏、组合键、Tap Dance、鼠标行为、默认层等 |
+| 屏幕和灯效 | 左右手 nice!view 主题；Pad 27 种 RGB 灯效 |
+| 卡死恢复 | 修复右手和 Pad 独立模式的 USB 卡死；右手独立模式卡死后约 8 秒自动重启 |
 
-已使用配套 ESB Nano 的用户只需更新左右手，无需刷 reset。此版本不含 Nano、16Pad 或 Bootloader。旧 BLE 接收器不支持 ESB。右手使用 nice!nano BL 0.6.0 时写入范围不足，请先核对启动盘 INFO_UF2.TXT，勿直接刷入双镜像。
+改动原因和实测情况见 [修复历史](docs/fix-history.md)。
 
-## 模式切换
+### 支持的硬件
 
-先按住右手最上排首键，再按住末键（默认 `6` 和 `]`），保持至少 2 秒后松开。左手自动跟随，16Pad 独立切换。
+| 设备 | 主控 | 应用起始地址 |
+| --- | --- | --- |
+| Velvet46 左右手 | nice!nano，nRF52840，S140 6.1.1 | `0x26000` |
+| Pad16 | Rasi 板，nRF52840，S140 7.3.0 | `0x27000` |
+| Nano K 接收器 | nRF52833，无 SoftDevice | `0x1000` |
 
-- 独立模式下左手通过 ESB 连右手，右手通过 USB 或蓝牙 Velvet Pro 连电脑。
-- Dongle 模式下左右手各自通过 ESB 连 Nano。
+三种板子的固件和 Bootloader **不能混用**。
 
-## 改动和实测
+## 先更新 Bootloader
 
-左手发送、重试、切换信道和右手独立模式的 ACK 发送统一由 MPSL 授权时隙调度。为无线电关闭等待增加超时退出，避免事件丢失后一直等待。
+刷双镜像固件前，先确认 Bootloader（BL）版本。进入 BL 后，打开启动盘里的 `INFO_UF2.TXT`，看版本号、Board-ID 和 SoftDevice。
 
-实机观察到独立模式下左手回包、Velvet Pro 蓝牙连接和显示同步。切回 Dongle 模式后 Nano 收到左右手回包。跨夜唤醒和长期稳定性仍待验证。
+右手的双镜像会写到约 `0xE0B00`：
 
-首次从 BLE 分体迁移到共用接收器时，需配套 ESB Nano 固件。16Pad 如需加入该接收器，也须使用 ESB 版。
+| nice!nano BL | UF2 可写到 | 双镜像 |
+| --- | --- | --- |
+| 0.6.0 | `0xAD000` | **不能用**，后半部分写不进去 |
+| 0.6.1 及以上 | `0xEA000` | 空间足够 |
+| **0.9.2（推荐）** | `0xEA000` | 右手的镜像选择器按此版本适配 |
 
----
+更新版本没有在这套固件上测试过。左手是单镜像，不受 0.6.0 的上限影响。
 
-## 历史 BLE 版资料
+### 更新 nice!nano 的 BL
 
-以下下载、升级和连接说明仅供旧版用户查阅。
+1. 用 DYA 备份键位。**更新会覆盖部分应用区，也可能清掉右手独立模式的设置。**
+2. 核对 `INFO_UF2.TXT`：Board-ID 是 nice!nano，SoftDevice 是 S140 6.1.1。不一致就不要刷，兼容板请用卖家提供的 BL。
+3. 下载 [`update-nice_nano_bootloader-0.9.2_nosd.uf2`](https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases/download/0.9.2/update-nice_nano_bootloader-0.9.2_nosd.uf2)，拖入启动盘。写完自动重启前不要断电。
+4. 重新进入 BL，确认版本变成 0.9.2。
+5. 重新刷入键盘固件。
 
-## 原版 16Pad 双模数字键盘
+### 其他两块板
 
-本分支适用于 nRF52840 的 4×4 Pad。独立模式由 Pad 通过 USB 或 BLE 连接电脑；Dongle 模式由 Pad 无线连接 Nano，可与 Velvet 左右手共用接收器。
+- **Nano K 接收器**：普通固件更新不需要更新 BL。需要短插拔恢复，或 macOS 复制中断时，再看 [Nano BL 说明](bootloader/README.md)。它的 BL 更新会清除设置和配对，必须按 01 → 02 两步完成。
+- **Pad16**：使用 Rasi BL，不要刷 nice!nano 的 BL。要求和修正版的构建方法见 [Pad 硬件说明](pad/README.md#rasi-bl-short-power-cycle-recovery)。
 
-**切换模式**时，先按住左下角，再按住第三排第三键至少 2 秒。松开两键后 Pad 会重启，并记住所选模式。
+## 刷固件
 
-首次安装需要 Pad 双镜像和支持三个外设的 Nano 固件。已用共用 Nano 连上 Pad 的用户，更新灯效只需刷 Pad。[固件下载与刷机指南](pad/dual/README.md) · [27 种灯效及切换方法](pad/dual/README.md#矩阵灯效)
+[下载当前构建（f365659）](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/51289768258)，需要登录 GitHub。Actions 产物会过期，过期后请自行[构建](#构建)。Release 里的 v0.1.0 是旧版，不含防丢键和共用键位。
 
-## 原 Velvet46 接收器资料
+| 设备 | 产物 | 文件 |
+| --- | --- | --- |
+| Nano | `pad-dual-shared-nano` | `velvet_nano_dongle.uf2` |
+| 右手 | `velvet-dual-firmware` | `velvet_right_dongle.uf2` |
+| 左手 | `velvet-dual-firmware` | `velvet_left_dongle.uf2` |
+| Pad | `pad52840-dual-firmware` | `pad52840_dual.uf2` |
 
-以下内容对应原 Nano 分支，供维护左右手和接收器时查阅。
+1. 用 DYA 备份 Nano、右手独立模式和 Pad 独立模式的配置。
+2. 按 Nano → 右手 → 左手 → Pad 的顺序刷。普通更新不需要 reset。
+3. 首次使用时，先在 Dongle 模式停手约 20 秒，再切到独立模式。首次同步以 Nano 为准。
 
-ZMK 0.4 / Zephyr 4.1，面向无屏 nRF52833 Nano K 接收器和左右 nice!nano nRF52840 键盘，两手各有 nice!view 屏幕。接收器通过 USB 连接电脑，通过 BLE split 连接左右键盘；不包含编码器、轨迹球或鼠标配置。
+Nano、右手和 Pad 要用同一版，否则键位不会同步。从 BLE 分体版升级时，几台设备要一起换成 ESB 版。**不要刷名称带 `DO-NOT-FLASH` 的文件。**
 
-**本文更新范围截至双手猫咪主题套装**，包括 BL 更新、DYA、扫描仪/Cube 遥测、宏队列和猫咪显示。上述功能均已通过用户实机验证（用户于 2026-10-19 在本次对话确认）。本次仅同步文档与验证记录，没有触发 Actions、重编固件或向设备刷写。
+## 使用
 
-## 固件与硬件对应
+### 切换模式
 
-同一次 Actions 的 `firmware` 压缩包内，UF2 直接平铺，不使用固件名文件夹：
+先按住第一个键，再按住第二个键，至少 2 秒后都松开。设备会重启并记住模式。
 
-| 文件 | 用途 |
-|---|---|
-| `velvet_nano_dongle.uf2` | 原 nRF52833 Nano K 无屏接收器 |
-| `velvet_left_dongle.uf2` | 左手 nice!nano nRF52840，dongle peripheral |
-| `velvet_right_dongle.uf2` | 右手 nice!nano nRF52840，dongle peripheral |
-| `settings_reset_nano.uf2` | 临时清除接收器设置与配对，完成后自动进入 BL |
-| `settings_reset.uf2` | 临时清除 nice!nano 键盘设置与配对，完成后自动进入 BL |
+| 设备 | 第一个键 | 第二个键 |
+| --- | --- | --- |
+| Velvet 右手 | 最上排第一个键 | 最上排最后一个键 |
+| Pad16 | 左下角 | 第 3 排第 3 个键 |
 
-接收器与左右手使用同批固件。nRF52833 和 nRF52840 的应用 UF2、BL、reset 文件不能混用。reset 固件不提供 DYA，刷完后应拖入正常固件；普通更新不用先刷 reset，也不必更新 BL。
+左手要停止打字几秒才会跟过去。右手独立模式的蓝牙名称是 `Velvet Pro`。
 
-Actions 仅允许手动触发；必须由用户确认后再构建。双手猫咪套装已由用户确认实机通过；**本次 BL 附件不包含新编译的双手猫咪应用固件**。
+### 改键
 
-## 双手猫咪主题
+用 Chromium 内核浏览器打开 [DYA Studio](https://studio.dya.cormoran.works/)。Dongle 模式连接 Nano，独立模式连接右手或 Pad。
 
-左右手使用同一套原猫咪素材，各自显示：自身实时电量、与接收器的 BLE 连接状态、接收器回传的当前层号。内部层 0 显示 **LAYER 1**；数据未知或层状态过期时显示 `--`，不把未知电量当成 0%。连接指示点表示 split 连接，不代表电脑的蓝牙 profile 或实际 RSSI。
+- 改动要先**保存**，再切换模式才会同步，不会实时传递。
+- 在 Nano 保存后，停手约 10 秒再切换；从独立模式切回后，停手约 20 秒。
+- 两边改了同一个键，以 Nano 为准。
 
-在 DYA Custom Settings 中选择接收器本地 `velvet_display`，将 `theme_set` 设置为 **0** 并使用 Persist 保存，即选择**左右都是猫咪**；默认也是 0。不分别设置左右主题。需配套更新接收器和两手固件，保存设置后退出 DYA，便于其他同步软件连接同一 USB CDC 端口。
+完整规则见 [键位同步说明](src/keymap_sync/README.md)。
 
-主题独立目录：[src/display/themes/cat](src/display/themes/cat/README.md)。素材和渲染逻辑保留，共用显示管理器一次只绘制一套主题，不为每套主题额外创建 LVGL 屏幕或独立帧缓冲。
+## 其他键盘怎么用
 
-### 屏幕配置与此前白屏
+**先更新 BL，再移植固件。** 双镜像需要 nRF52840 和足够大的 UF2 写入范围，nice!nano 请先按[上面的步骤](#更新-nicenano-的-bl)更新到 0.9.2。
 
-保留原板 `CONFIG_ZMK_BACKLIGHT=y`、开机 100%、开机开启、空闲不关闭。此开关用于板上外设控制，不是 RGB；PWM P1.13 与 `ZMK_EXT_POWER` 的 P0.13 是不同线路，不能互相替代。两手同时保留显示、SPI、26px 字体配置和 8192 字节 LVGL 内存池。
+这个分支**不是可以直接加进 `west.yml` 的通用模块**：构建时会给 ZMK 和 ESB 驱动打补丁，键数、地址和分区也按 Velvet 与 Pad 写死。请按需要选择：
 
-nice!view 的 VCOM 极性维护由 Zephyr 驱动执行，两手配置 33 ms 串行 VCOM。`nice_view_custom` 会关闭空闲熄屏，此行为与 PWM 外设供电的空闲设置不同。
+| 需求 | 做法 |
+| --- | --- |
+| 只要 ESB 分体 | 引用上游模块（方法一） |
+| 要双模、防丢键或共用键位 | fork 本分支后移植（方法二） |
 
-早期右手曾出现启动短暂显示后全白。恢复外设控制与双手共用猫咪后的当前方案，已由用户确认实机验证通过。
+两种方法都没有在其他键盘上实测。
 
-## DYA Studio
+### 方法一：只引用上游 ESB 模块
 
-用 Chromium 打开 [DYA Studio](https://studio.dya.cormoran.works/)，通过 USB 连接接收器。固件包含 BLE 管理、Custom Settings、Fast Keymap、Device Info、Watchdog、Runtime Macro/Combo，左右键盘通过 split relay 转发配置。
+在自己的 `config/west.yml` 中加入本分支使用的版本：
 
-接收器使用 `studio-rpc-usb-uart` 的 CDC 通道。DYA 和电脑同步软件不能同时独占同一端口；切换软件前关闭另一方的连接。
+```yaml
+manifest:
+  projects:
+    - name: zmk-feature-split-esb
+      url: https://github.com/damex/zmk-feature-split-esb
+      revision: ca139eb679ffb091d04943a5bcb383c44c5af556
+      import: true
+```
 
-- **Debug Tool → Bootloader**：请求接收器进入 UF2 启动器。
-- Nano 接收器的标准 Studio 改键入口选择 **Bootloader**：约 500 ms 后执行 BL 请求，普通按键绑定不被替换。
-- 同一入口选择 **Bluetooth → BT_CLR_ALL**：清除接收器保存的主机配对及 split peer 并重启。两手若仍保存旧配对，也需分别清除。
+左右手和接收器的 `.conf` 都加上：
 
-以上管理操作依赖应用和 USB 正常运行；应用不启动时使用下面独立 BL 的短插拔。Fast Keymap 的所有批量操作不保证经过标准改键钩子。
+```ini
+CONFIG_ZMK_SPLIT=y
+CONFIG_ZMK_SPLIT_BLE=n
+CONFIG_ZMK_SPLIT_WIRED=n
+CONFIG_ZMK_SPLIT_ESB=y
+CONFIG_ESB_MAX_PAYLOAD_LENGTH=48
+```
 
-## 独立 BL 与恢复入口
+接收器另加 `CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y`。设备树写法见[上游说明](https://github.com/damex/zmk-feature-split-esb/tree/ca139eb679ffb091d04943a5bcb383c44c5af556)，也可以参考本仓库的 [`esb/radio.overlay`](esb/radio.overlay)。这种方式不含本分支的双模、左手重发修复和键位同步。
 
-独立短插拔检测在 BL 内执行，不依赖 ZMK、DYA 或 HID：
+### 方法二：fork 本分支
 
-1. 插入后不到 1 秒拔下。
-2. 再插入，不到 1 秒拔下。
-3. 第三次插入后保持连接，等待 UF2 磁盘出现。
+```bash
+git clone -b codex/pad52840-dual-esb https://github.com/S7venYoung/zmk-elashvelvet.git
+```
 
-BL 设计窗口约为 2 秒，使用不到 1 秒的操作更稳妥。正常保持上电约 2 秒后清零计数、启动应用。拔下后没有持续供电，不能计算两次插入之间的断电时长。软件、看门狗或复位引脚重启不计入冷上电次数。
+在 GitHub 上 fork 时取消勾选“仅复制默认分支”，再把 `codex/pad52840-dual-esb` 设为 fork 的默认分支，Actions 才会列出全部工作流。然后至少修改：
 
-普通 `velvet_nano_dongle.uf2` 只更新应用，**不会更新 BL**。应用中的旧“等待约 2 秒、10 秒内拔下”机制是另一套依赖应用运行的备用机制，不等同于独立 BL 的短插拔。
+| 内容 | 文件 |
+| --- | --- |
+| 键盘定义和默认键位 | `boards/shields/`、`config/` |
+| ESB 地址，**必须换成自己的** | `esb/radio.overlay` 的 `base-address`、`esb/adapter.py` 的 `HOST_ADDRESS` |
+| 左手跟随用的蓝牙信标 UUID，**必须更换** | `velvet/dual/link.h` |
+| 键数和设备编号（现为 61 + 16 = 77 键） | `esb/adapter.py`、`src/keymap_sync/ks_core.h` |
+| 切换模式的按键位置 | `velvet/dual/policy.h` |
+| Flash 分区和同步区地址 | `velvet/dual/layout.h`、`CMakeLists.txt` |
+| 构建目标和检查项 | `velvet/dual/prepare_build.py`、`velvet/dual/collect.py`、`build.yaml` |
 
-## BL 更新与文件下载
+SoftDevice 或 BL 与 nice!nano 不同时，还要修改 `velvet/dual/selector.c` 和 `selector.ld`，否则可能无法启动。没有屏幕的键盘要去掉 `nice_view_custom` 和主题配置。
 
-详见 [Bootloader 安装与更新说明](bootloader/README.md)。以下均仅适用于这块 nRF52833 小接收器，不适用于左右 nRF52840 键盘。
+移植后先跑通测试，再准备好 SWD 恢复手段刷第一台设备。
 
-| 文件/包 | 使用方式 | 验证状态 |
-|---|---|---|
-| [原已验证全量恢复 HEX](bootloader/firmware/nano33_replug_FULL_RECOVERY.hex) | J-Link/SWD 全量恢复后再刷应用；会清除应用和设置 | 有实机通过记录；磁盘名 NANO33TEST；仍有旧 USB 超时问题 |
-| [新版 BL-only HEX](bootloader/updates/nano-dongle-macos/nano_dongle_BL_ONLY.hex) | J-Link/SWD 仅写 BL 地址范围，保留 MBR/UICR/应用 | 含改名和 USB 超时修正；用户确认实机通过 |
-| [两步 UF2 更新 ZIP](bootloader/updates/nano-dongle-macos/Nano_Dongle_UF2_Update.zip) | 现有兼容 BL 的专用自更新，严格按 01→02 顺序 | 实机验证通过；会清除设置与配对 |
+## 构建
 
-新版显示名为 **Nano Dongle**，UF2 卷标为 **NANO DONGLE**，包含独立短插拔与 macOS/Finder 复制过程中 USB 已连接时不再被 30 秒定时器强制复位的修正。改变 VID 并非此次修正方式。
+固件只用 GitHub Actions 手动构建，推送不会触发：**Actions → Build ESB dual images and shared Nano → Run workflow**，选择本分支和目标。
 
-两步 UF2 单独下载：[01 更新 BL](bootloader/updates/nano-dongle-macos/01_nano_dongle_bootloader_update.uf2)、[02 恢复应用](bootloader/updates/nano-dongle-macos/02_velvet_nano_dongle_restore.uf2)。**02 是该更新包配套的旧应用恢复镜像，不是最新猫咪套装固件，也不是 settings reset**；完成恢复后再更新目标版本的同批正常应用。
+| `target` | 构建内容 |
+| --- | --- |
+| `all` | 全部设备 |
+| `velvet` | 左手和右手 |
+| `pad` | Pad 和 Nano |
+| `nano` | 仅 Nano |
 
-文件没有重新编译，保留已有内容；[SHA256SUMS](bootloader/updates/nano-dongle-macos/SHA256SUMS) 与 [validation.json](bootloader/updates/nano-dongle-macos/validation.json) 可用于核对来源、格式、文件内容和用户实机确认记录。新版更新文件与旧全量恢复 HEX 的功能差异见上表。
+键位同步的逻辑测试可以在电脑上运行：
 
-## 扫描仪与 Cube
+```bash
+sh src/keymap_sync/tests/run.sh
+```
 
-接收器使用一个传统 BLE 广播实例，完整名称固定为 **Velvet46**。标准状态与左右手遥测按 1:1 交替发送；活动周期 100 ms、空闲周期 500 ms。扫描仪使用总 WPM，Cube 使用左右手独立 WPM 与电量。
+## 文档
 
-左右手通过现有 split relay 报告物理左右标识，避免按连接顺序猜电量来源；0% 仍为有效电量。名称、两手电量及 WPM 广播已经抓包核对，扫描仪/Cube 显示已获用户实机确认正常。
+- [修复历史和未验证项](docs/fix-history.md)
+- [键位同步规则](src/keymap_sync/README.md)
+- [ESB 协议、限制和诊断](esb/README.md)
+- [Velvet 双镜像和分区](velvet/dual/README.md)
+- [Pad16 使用、灯效和分区](pad/dual/README.md)
+- [Nano Bootloader](bootloader/README.md)
+- [历史 BLE 版资料](docs/legacy-ble.md)
 
-接收器使用内部 RC 32 kHz 时钟及自动校准，避免无低频晶振硬件被配置为 XTAL 后启动阻塞；nRF52833 仍禁用额外扩展广播实例。
+## 致谢
 
-## 密码宏重复末尾字符
-
-Dongle 模式的宏由接收器执行。原接收器队列被限制为 16 项，现有 11 次 tap 需要 22 个按下/松开事件，队列满可能丢弃字符或松开事件，导致最后一个字符持续重复。
-
-已将接收器 shield 配置和构建覆盖参数统一调整为 ZMK 默认 64 项，未更改宏内容或默认时序。使用实际队列代码的无敏感测试：16 项时丢弃 5 个事件并残留一个未释放键，64 项完整执行 22 个事件。此修正已由用户确认实机验证通过。
-
-## 验证与更新范围
-
-- 独立 BL 的原全量恢复 HEX：见固定 SHA256 和实机记录。
-- 新版 BL-only/两步 UF2：文件校验与用户实机验证均通过。
-- 双手猫咪、宏队列、显示配置、DYA 与扫描仪/Cube 遥测：用户确认实机验证通过。
-- 确认来源：用户于 2026-10-19 在本次对话确认全部实机通过；该日期为确认日期。
-- 本次只更新 README、BL 附件和校验信息，不回退分支代码，不创建 release，不触发任何 Actions。
-
-## DYA 功能接入
-
-已补齐 Runtime Tap Dance 及常用 DYA 模块的显式配置，保留现有键位。详见 [功能审计与使用说明](docs/dya-feature-audit.md)。构建仍手动触发。
+- [damex/zmk-feature-split-esb](https://github.com/damex/zmk-feature-split-esb)：ESB 分体传输
+- [badjeff/zmk-feature-split-esb](https://github.com/badjeff/zmk-feature-split-esb)：MPSL 时隙辅助代码
+- [cormoran](https://github.com/cormoran)：ZMK DYA 分支和 DYA 模块
+- [DoctorWangWang/dactyl-pro-ball-v2](https://github.com/DoctorWangWang/dactyl-pro-ball-v2)：键位同步流程参考
+- [Adafruit nRF52 Bootloader](https://github.com/adafruit/Adafruit_nRF52_Bootloader)
