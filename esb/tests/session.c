@@ -23,6 +23,8 @@ static int mpsl_timeslot_request(uint8_t id, int *req) {
 static int slept;
 static void k_sleep(int ms) { slept += ms; }
 #ifdef VELVET_LEFT_DISCOVERY
+static int scan_wake;
+static int k_sem_take(int *s,int ms) { assert(s == &scan_wake); slept += ms; return -1; }
 static int scan_pause, session_closed, rebuild_requested;
 static int atomic_get(int *v) { return *v; }
 static int atomic_set(int *v,int n) { int old=*v; *v=n; return old; }

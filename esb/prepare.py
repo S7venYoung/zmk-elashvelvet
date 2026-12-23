@@ -52,6 +52,9 @@ def install(mode):
     if mode in ('left', 'host'):
         from grant import bound_disable
         bound_disable(root / "nrf/subsys/esb/esb.c")
+        if mode == 'left':
+            from grant import track_unacked
+            track_unacked(root / "nrf/subsys/esb/esb.c")
         patch_radio(root / 'nrf/subsys/esb/esb.c',
                     root / 'zmk-feature-split-esb/src/timeslot.c')
     overlay = (HERE / 'radio.overlay').read_text()

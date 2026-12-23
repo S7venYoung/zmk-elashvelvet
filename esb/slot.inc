@@ -73,6 +73,59 @@ void velvet_left_stats(uint32_t *out) {
     velvet_signal_stats(out + 6);
 }
 #endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+/* The SDK clears its TX FIFO on flush and at every grant end. Copy unacked
+ * key events out first. All state below is touched only in MPSL callbacks.
+ * A lost ACK can duplicate an event. The receiver drops it by sequence. */
+#define RESEND_COUNT 16
+#define RESEND_MS 150 /* EDGE_MS. Older keys reconcile from the bitmap. */
+struct resend_entry { struct esb_payload payload; uint32_t at; };
+static struct resend_entry resend[RESEND_COUNT];
+static unsigned resend_count, written;
+static uint32_t written_at[CONFIG_ESB_TX_FIFO_SIZE];
+extern unsigned velvet_tx_unacked(void);
+extern const struct esb_payload *velvet_tx_peek(unsigned index);
+
+static bool is_key_event(const struct esb_payload *p) {
+    /* Only key events and keepalives (tag 0xff) carry the 16-byte history. */
+    return !p->noack && p->length > 16 && p->data[0] < 0x80 && p->data[p->length - 16] == 0xfa;
+}
+static int write_tracked(const struct esb_payload *p, uint32_t at) {
+    int err = esb_write_payload(p);
+    if (!err) written_at[written++ % CONFIG_ESB_TX_FIFO_SIZE] = at;
+    return err;
+}
+static void save_unacked(void) {
+    unsigned count = velvet_tx_unacked(), keys = 0;
+    for (unsigned i = 0; i < count; i++) keys += is_key_event(velvet_tx_peek(i));
+    if (!keys) return;
+    /* FIFO entries are older than anything still waiting for FIFO space. */
+    unsigned keep = resend_count;
+    if (keep > RESEND_COUNT - keys) keep = RESEND_COUNT - keys;
+    memmove(&resend[keys], &resend[0], keep * sizeof(resend[0]));
+    for (unsigned i = 0, out = 0; i < count; i++) {
+        const struct esb_payload *p = velvet_tx_peek(i);
+        if (!is_key_event(p)) continue;
+        resend[out].payload = *p;
+        resend[out++].at = written_at[(written - count + i) % CONFIG_ESB_TX_FIFO_SIZE];
+    }
+    resend_count = keys + keep;
+}
+static bool write_resend(void) {
+    unsigned done = 0;
+    int err = 0;
+    uint32_t now = k_cycle_get_32();
+    for (; done < resend_count; done++) {
+        if (now - resend[done].at > k_ms_to_cyc_ceil32(RESEND_MS)) continue;
+        err = write_tracked(&resend[done].payload, resend[done].at);
+        if (err) break;
+    }
+    resend_count -= done;
+    memmove(&resend[0], &resend[done], resend_count * sizeof(resend[0]));
+    if (err) atomic_set(&left_error, err);
+    return !err;
+}
+#endif
 int velvet_slot_send(const struct esb_payload *payload);
 int velvet_slot_send(const struct esb_payload *payload) {
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
@@ -103,7 +156,7 @@ bool velvet_grant_retune(void) {
            esb_get_rf_channel(&channel) || channel != hop_current_channel();
 }
 
-/* START and EXTEND_SUCCEEDED run at MPSL priority. No worker or ESB
+/* START, EXTEND_SUCCEEDED and the left 1 ms tick run at MPSL priority. No worker or ESB
  * event IRQ can interrupt a submission or resume one after STOPPED. */
 void velvet_grant_service(void);
 void velvet_grant_service(void) {
@@ -112,16 +165,24 @@ void velvet_grant_service(void) {
     if (velvet_esb_pending()) return;
     esb_link_apply_pending();
     int action = atomic_set(&tx_action, 0);
-    if (action == 2) (void)esb_flush_tx();
+    /* A newer write may already be retrying the failed head. Flushing under
+     * a live transaction would make its ACK remove the wrong entry. */
+    if (action == 2 && esb_is_idle()) {
+        save_unacked();
+        (void)esb_flush_tx();
+    }
     if (action == 1) (void)esb_start_tx();
+    if (!write_resend()) return;
 #endif
     unsigned stop = (unsigned)atomic_get(&head);
     while ((unsigned)atomic_get(&tail) != stop) {
         unsigned take = (unsigned)atomic_get(&tail);
-        int err = esb_write_payload(&held[take]);
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        int err = write_tracked(&held[take], k_cycle_get_32());
         if (err) atomic_set(&left_error, err);
         else atomic_inc(&left_queued);
+#else
+        int err = esb_write_payload(&held[take]);
 #endif
         if (err) break;
         atomic_set(&tail, (atomic_val_t)((take + 1U) % HOLD_COUNT));
@@ -136,6 +197,9 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
         /* Snapshot sticky flags before shutdown. ESB may already have cleared them. */
         if (NRF_RADIO->EVENTS_READY) atomic_inc(&ready_slots);
         if (NRF_RADIO->EVENTS_END) atomic_inc(&end_slots);
+#endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        save_unacked();
 #endif
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
         (void)esb_stop_rx();
@@ -189,6 +253,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     if (velvet_esb_pending()) {
         /* Do not replay old presses. The next keepalive reconciles the matrix. */
         atomic_set(&tail, atomic_get(&head));
+        resend_count = 0;
         atomic_set(&restart_address, 0);
     }
 #endif

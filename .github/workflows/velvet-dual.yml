@@ -53,6 +53,17 @@ jobs:
       - if: matrix.mode == 'host' && inputs.host_trace
         run: echo CONFIG_VELVET_HOST_TRACE=y >> velvet/dual/host.conf
       - run: python3 esb/prepare.py install ${{ matrix.mode }}
+      - if: matrix.mode == 'left'
+        name: Test left key delivery against the patched sources
+        run: |
+          mkdir -p /tmp/stub && touch /tmp/stub/timeslot.h
+          for host in 0 1; do
+            cc -std=gnu11 -Wall -Werror -I/tmp/stub -DHOST=$host esb/tests/grant.c -o /tmp/grant && /tmp/grant
+          done
+          cc -std=gnu11 -Wall -Werror -DVELVET_LEFT_DISCOVERY esb/tests/session.c -o /tmp/session && /tmp/session
+          cc -std=gnu11 -Wall -Werror esb/tests/edges.c -o /tmp/edges && /tmp/edges
+          python3 velvet/dual/tests/test_left_recovery.py
+          python3 esb/tests/test_tick.py dependencies/zmk-feature-split-esb/src/timeslot.c
       - if: inputs.wake_test
         run: |
           echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf

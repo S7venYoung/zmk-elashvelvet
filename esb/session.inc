@@ -58,7 +58,8 @@ static void velvet_session_step(enum mpsl_timeslot_call call) {
     }
     if (call != REQ_MAKE_REQUEST || id == 0xffu) return;
 #ifdef VELVET_LEFT_DISCOVERY
-    if (atomic_set(&scan_pause, 0)) k_sleep(K_MSEC(35));
+    /* Leave air time for a BLE scan, but let the first key cut it short. */
+    if (atomic_set(&scan_pause, 0)) (void)k_sem_take(&scan_wake, K_MSEC(35));
     if (!m_sess_open) return;
 #endif
     err = mpsl_timeslot_request(id, &timeslot_request_earliest);

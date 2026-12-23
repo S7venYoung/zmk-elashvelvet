@@ -96,6 +96,9 @@ def left_scan_windows(src):
     swap(ts, 'static volatile bool m_sess_open = false;', """static volatile bool m_sess_open = false;
 #include <zephyr/sys/atomic.h>
 static atomic_t scan_pause, rebuild_requested, session_closed;
+static K_SEM_DEFINE(scan_wake, 0, 1);
+void velvet_wake_radio(void);
+void velvet_wake_radio(void) { k_sem_give(&scan_wake); }
 static atomic_t grant_opens, grant_closes, grant_error, grant_signal, grant_fault;
 static unsigned renewals;
 extern bool velvet_scan_gap_allowed(void);
@@ -186,7 +189,7 @@ bool velvet_scan_gap_allowed(void) {
         stalled = 0;
         return false;
     }
-    if (atomic_get(&head) == atomic_get(&tail) && esb_is_idle()) {
+    if (atomic_get(&head) == atomic_get(&tail) && !resend_count && esb_is_idle()) {
         stalled = 0;
         return true;
     }
@@ -215,6 +218,10 @@ bool velvet_keys_busy(void) {
     for (size_t i = 0; i < sizeof(pressed_positions); ++i)
         if (pressed_positions[i]) return true;
     return false;
+}
+bool velvet_recently_typed(void);
+bool velvet_recently_typed(void) {
+    return (uint32_t)(k_uptime_get_32() - atomic_get(&last_key_ms)) < 3000u || velvet_keys_busy();
 }
 """)
 
@@ -311,6 +318,8 @@ bool velvet_esb_connected(void) { return hop_link_acked(); }
 ''')
     if mode == 'left':
         left_scan_windows(src)
+        from grant import service_tick
+        service_tick(src/'timeslot.c', swap)
         link = src / 'esb_link.c'
         swap(link, 'static void on_esb_event(const struct esb_evt *event) {',
              'static atomic_t left_ok, left_fail, restart_address;\nstatic void on_esb_event(const struct esb_evt *event) {')

@@ -43,6 +43,10 @@ BUILD_ASSERT(ESB_KEEPALIVE_BASE_LENGTH+EDGE_BYTES<=CONFIG_ZMK_SPLIT_ESB_MAX_PAYL
         if (n) append_edges(wire+n,pos | (down ? 128 : 0));
         k_spin_unlock(&history_lock,lock);
         if (!n) return -EMSGSIZE;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
+        extern void velvet_key_activity(void);
+        velvet_key_activity();
+#endif
         return esb_link_send(wire,n+EDGE_BYTES,true);
     }''')
         swap(src/'hop_peripheral.c', '    if (active || searching) {', """    extern bool velvet_recent_key(void);

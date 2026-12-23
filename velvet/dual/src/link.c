@@ -126,6 +126,16 @@ void velvet_left_progress(uint32_t *out) {
     out[3] = atomic_get(&route_error);
 }
 extern bool velvet_esb_connected(void);
+extern void velvet_wake_radio(void);
+
+/* Called for every key edge before it is queued. While linked, stop a running
+ * background scan now rather than at the next 500 ms routing tick. */
+void velvet_key_activity(void);
+void velvet_key_activity(void) {
+    if (!velvet_esb_connected()) return;
+    if (atomic_get(&scan_goal) != SCAN_OFF) request_scan(SCAN_OFF);
+    if (velvet_scanning()) velvet_wake_radio();
+}
 
 /* Only a proven ACK advances this counter. A no-ACK TX completion can
  * leave the hop engine linked even after the right stops receiving. */
@@ -172,6 +182,7 @@ static bool match_beacon(struct bt_data *data, void *user_data) {
 static void select_host(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(select_work, select_host);
 extern bool velvet_keys_busy(void);
+extern bool velvet_recently_typed(void);
 static void scan_recv(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
     ARG_UNUSED(info);
     atomic_inc(&reports);
@@ -299,8 +310,9 @@ static void select_host(struct k_work *work) {
         else velvet_rebuild_session();
         goto retry;
     }
-    /* Keep discovery during loss, defer background scans during key bursts. */
-    if (!(ready_now && linked && lost_ms < 1000u && velvet_keys_busy()) &&
+    /* Keep discovery during loss, defer background scans until 3 s
+     * after the last key. */
+    if (!(ready_now && linked && lost_ms < 1000u && velvet_recently_typed()) &&
         velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
         request_scan(ready_now ? SCAN_NORMAL : SCAN_BOOT);
     } else {

@@ -31,9 +31,12 @@ static int link_retries,route_changes,target,repairs,busy=1,pending;
 static uint32_t now,last_seen,last_proof,radio_start,discovery_start;
 static uint32_t k_uptime_get_32(void){return now;}
 bool velvet_target_ready(void){return ready;}
-static int velvet_esb_connected(void){return 0;}
+static int linked_now;
+static int velvet_esb_connected(void){return linked_now;}
 static int velvet_esb_pending(void){return pending;}
 static int velvet_keys_busy(void){return busy;}
+static int typed;
+static int velvet_recently_typed(void){return typed||busy;}
 static int zmk_activity_get_state(void){return 0;}
 static void velvet_esb_restart(int next){assert(next==!busy);pending=1;}
 static void velvet_rebuild_session(void){repairs++;}
@@ -55,6 +58,12 @@ int main(void){
     seen=1;last_seen=++now;select_host(NULL);assert(!target);
     busy=0;now++;select_host(NULL);
     assert(target && route_changes==1 && repairs==2 && route_ticks==8);
+    /* A linked Nano route scans only after typing has gone quiet. */
+    pending=0;target=0;seen=0;linked_now=1;typed=1;ack_generation++;
+    now=radio_start=100000;select_host(NULL);assert(scan_goal==SCAN_OFF);
+    typed=0;ack_generation++;select_host(NULL);assert(scan_goal==SCAN_NORMAL);
+    /* Losing the link while typing must not suppress discovery. */
+    typed=1;linked_now=0;select_host(NULL);assert(scan_goal==SCAN_NORMAL);
 }
 """
 with tempfile.TemporaryDirectory() as tmp:
