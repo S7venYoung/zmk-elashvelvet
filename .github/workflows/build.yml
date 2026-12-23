@@ -38,6 +38,11 @@ jobs:
         run: |
           python3 pad/dual/tests/test_integration.py pad/zmk/app
           python3 scripts/patch_behavior_names.py pad
+          if [ "${{ matrix.mode }}" = standalone ]; then
+            # The dongle image has its own CDC fix and no USB HID to restore.
+            python3 velvet/dual/tests/test_host_freeze.py pad/zmk/app pad/zephyr pad/zmk-feature-watchdog
+            python3 scripts/patch_nano_wake.py pad/zmk/app
+          fi
           python3 pad/dual/patch_zmk.py pad/zmk/app
       - if: matrix.mode == 'dongle'
         run: python3 esb/prepare.py install pad

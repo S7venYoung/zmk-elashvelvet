@@ -1,4 +1,4 @@
-"""Prove the standalone host gets the tested Nano fix. Works on copies only."""
+"""Prove the Velvet host and Pad get the tested Nano fix. Works on copies only."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -30,4 +30,4 @@ with tempfile.TemporaryDirectory() as temporary:
     for name in SHARED:
         assert (host / name).read_text() == (full[0] / name).read_text() != (app / name).read_text()
     subprocess.run([sys.executable, SCRIPTS / "test_nano_wake.py", *full], check=True)
-print("Standalone host shares the verified Studio and USB freeze fixes")
+print("Velvet host and Pad share the verified Studio and USB freeze fixes")

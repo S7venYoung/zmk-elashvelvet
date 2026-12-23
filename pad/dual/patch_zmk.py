@@ -89,7 +89,7 @@ static uint8_t num_of_positions = ZMK_KEYMAP_LEN;
     diagnostics = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(diagnostics)
     diagnostics.peripheral(app)
-    # Pad slot B only. Do not add any new dependency to the standalone host.
+    # Pad slot B only. The standalone host gets scripts/patch_nano_wake.py first.
     guard = '#if CONFIG_PAD_DUAL_IMAGE_SLOT == 1\n'
     # The CDC FIFO is drained on the same USB worker as serial_cb.
     # Yield on zero/partial writes so the next TX-ready interrupt can drain it.
@@ -99,7 +99,7 @@ static uint8_t num_of_positions = ZMK_KEYMAP_LEN;
             if (sent <= 0 || (uint32_t)sent < claim_len) break; /* PAD_TX_BLOCKED */
 #endif""", 'PAD_TX_BLOCKED')
     anchor = '            if (claim_len == 0) {\n                continue;'
-    replace(uart, anchor, """            if (claim_len == 0) {
+    if 'VELVET_NANO_WAKE' not in uart.read_text(): replace(uart, anchor, """            if (claim_len == 0) {
 #if CONFIG_PAD_DUAL_IMAGE_SLOT == 1
                 break; /* PAD_TX_EMPTY */
 #else

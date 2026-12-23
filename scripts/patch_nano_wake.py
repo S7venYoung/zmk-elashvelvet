@@ -1,6 +1,6 @@
 """Keep Studio and USB from freezing a keyboard host, after west has run.
-Nano gets everything. The right standalone image gets patch_host() only: it uses
-the same Studio transports, but has no watchdog module to extend."""
+Nano gets everything. The right and Pad standalone images get patch_host()
+only: same Studio transports, but the watchdog is disabled there."""
 from pathlib import Path
 import sys
 
