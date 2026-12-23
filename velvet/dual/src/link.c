@@ -299,7 +299,9 @@ static void select_host(struct k_work *work) {
         else velvet_rebuild_session();
         goto retry;
     }
-    if (velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
+    /* Keep discovery during loss, defer background scans during key bursts. */
+    if (!(ready_now && linked && lost_ms < 1000u && velvet_keys_busy()) &&
+        velvet_need_scan(ready_now, target, linked && lost_ms < 1000u, now - radio_start)) {
         request_scan(ready_now ? SCAN_NORMAL : SCAN_BOOT);
     } else {
         request_scan(SCAN_OFF);

@@ -366,3 +366,5 @@ void velvet_hop_reset(void) {
         for name in ('address_length', 'base_address_0', 'base_address_1', 'prefixes', 'rf_channel'):
             anchor = f'        LOG_DBG("esb_set_{name} returned %d", set_error);'
             swap(link, anchor, anchor + '\n        return set_error;')
+    from edges import patch
+    patch(src, mode, swap)

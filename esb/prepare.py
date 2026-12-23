@@ -55,6 +55,8 @@ def install(mode):
         patch_radio(root / 'nrf/subsys/esb/esb.c',
                     root / 'zmk-feature-split-esb/src/timeslot.c')
     overlay = (HERE / 'radio.overlay').read_text()
+    if mode != 'pad':
+        overlay = overlay.replace('        base-address =', '        tx-power-dbm = <4>;\n        base-address =')
     conf = (HERE / 'radio.conf').read_text()
     if mode not in ('nano', 'host'):
         overlay += '/ { chosen { zmk,esb-self = &velvet_esb_' + mode + '; }; };\n'
