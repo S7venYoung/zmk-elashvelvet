@@ -67,6 +67,8 @@ def collect(mode, build, output, variant=None):
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start",
                              "velvet_recovery_record"]
+    if mode in ("host", "dongle"):
+        required_symbols.append("ks_page_store")
     if mode == "left":
         required_symbols += ["velvet_esb_restart", "velvet_boot_diag", "velvet_hop_reset"]
     if idle_only:

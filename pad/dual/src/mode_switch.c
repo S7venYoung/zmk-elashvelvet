@@ -16,6 +16,7 @@
 #include "../policy.h"
 #if CONFIG_PAD_DUAL_IMAGE_SLOT == 0
 #include <zmk/endpoints.h>
+#include "../../../src/keymap_sync/ks_host.h"
 #else
 #include "pad_history.h"
 #endif
@@ -70,7 +71,12 @@ static void perform_action(struct k_work *work) {
         err = bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
     } else {
         unsigned next = CONFIG_PAD_DUAL_IMAGE_SLOT ^ 1;
-        err = image_ready(next) ? store_mode(next) : -ENOEXEC;
+        err = image_ready(next) ? 0 : -ENOEXEC;
+#if CONFIG_PAD_DUAL_IMAGE_SLOT == 0
+        /* Release held keys first: the export may take a moment. */
+        if (!err) { zmk_endpoint_clear_reports(); ks_before_mode_switch(); }
+#endif
+        if (!err) err = store_mode(next);
     }
     last_error = err;
     if (err) { LOG_ERR("Mode/boot request failed: %d", err); return; }

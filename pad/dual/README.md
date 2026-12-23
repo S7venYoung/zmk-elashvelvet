@@ -53,7 +53,8 @@ Dongle 模式使用固定实体组合。按住**左下角**，再点下表中的
 | MBR / S140 | 0x00000–0x26fff | 保留原设备内容 |
 | 选择器 | 0x27000–0x27fff | Rasi BL 应用入口；含镜像 CRC 描述表 |
 | A 镜像 | 0x28000–0x8ffff | 独立模式，416 KiB |
-| B 镜像 | 0x90000–0xd7fff | Dongle 外设，288 KiB |
+| B 镜像 | 0x90000–0xd2fff | Dongle 外设，268 KiB |
+| keymap 同步区 | 0xd3000–0xd7fff | 两种模式共用，20 KiB |
 | B 设置 | 0xd8000–0xdffff | 独立 NVS，32 KiB |
 | BL 更新暂存 | 0xe0000–0xe9fff | 保留 |
 | BL 短插拔日志 | 0xea000–0xeafff | 保留 |

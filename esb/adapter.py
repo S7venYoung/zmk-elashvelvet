@@ -289,8 +289,11 @@ def adapt(mode, module, app, cache=None):
         swap(app/'include/zmk/split/central.h',
              '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT MAX(BLE_PERIPHERAL_COUNT, WIRED_PERIPHERAL_COUNT)',
              '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT 3')
-        swap(src/'central.c','    if (esb_link_pipe_is_relay(source)) {','''    if (source == 2 && command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_RELAY_EVENT)
-        return 0;
+        swap(src/'central.c','    if (esb_link_pipe_is_relay(source)) {','''    if (command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_RELAY_EVENT) {
+        /* Keymap sync replies name their keyboard; Pad takes no other relays. */
+        bool sync = !strncmp(command.data.relay_event.event_type, "kmsyncr", 8);
+        if (sync ? command.data.relay_event.event_data[0] != source : source == 2) return 0;
+    }
     if (esb_link_pipe_is_relay(source)) {''')
     if mode in ('host', 'nano'):
         with (src/'central.c').open('a') as f:

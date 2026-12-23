@@ -15,7 +15,7 @@ int main(void) {
     assert(!pad_vector_valid(0x20040004, 0x28009, 0x28000, 0x29000));
     assert(!pad_vector_valid(0x20040000, 0x27009, 0x28000, 0x29000));
     assert(!pad_vector_valid(0x20040000, 0x28008, 0x28000, 0x29000));
-    assert(PAD_SLOT_A_LIMIT == PAD_SLOT_B_START && PAD_SLOT_B_LIMIT == PAD_SLOT_B_NVS);
+    assert(PAD_SLOT_A_LIMIT == PAD_SLOT_B_START && PAD_SLOT_B_LIMIT == PAD_SYNC_START && PAD_SYNC_START + 0x5000u == PAD_SLOT_B_NVS);
     assert(PAD_SLOT_B_NVS + 0x8000 == PAD_BL_STAGING);
     assert(PAD_MODE_JOURNAL + PAD_PAGE_SIZE == PAD_SLOT_A_NVS);
     struct pad_chord_state chord = {0}; bool switched;

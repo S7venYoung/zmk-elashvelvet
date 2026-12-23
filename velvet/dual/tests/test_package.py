@@ -24,5 +24,5 @@ with tempfile.TemporaryDirectory() as tmp:
     try:p.vector(image(p.LAYOUT['SLOT_B_START']),p.LAYOUT['SLOT_A_START'])
     except ValueError:pass
     else:raise AssertionError('Wrong reset vector accepted')
-    assert p.LAYOUT['SLOT_B_LIMIT']==p.LAYOUT['SLOT_B_NVS']<p.LAYOUT['MODE_JOURNAL']<p.LAYOUT['SLOT_A_NVS']<p.LAYOUT['BL_START']
+    assert p.LAYOUT['SLOT_B_LIMIT']==p.LAYOUT['SYNC_START']<p.LAYOUT['SLOT_B_NVS']<p.LAYOUT['MODE_JOURNAL']<p.LAYOUT['SLOT_A_NVS']<p.LAYOUT['BL_START']
 print('Velvet packaging: vectors, CRC descriptors, protected ranges, malformed blocks and wrong slots passed')

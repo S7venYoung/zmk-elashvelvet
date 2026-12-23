@@ -35,7 +35,8 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 | --- | --- |
 | `0x26000` | Pad 方案同款镜像选择器 |
 | `0x27000–0x72fff` | Nano/Dongle 模式右手镜像，304 KiB |
-| `0x73000–0xe6fff` | 独立主机右手镜像，464 KiB |
+| `0x73000–0xe1fff` | 独立主机右手镜像，444 KiB |
+| `0xe2000–0xe6fff` | 两种模式共用的 keymap 同步区 |
 | `0xe7000–0xeafff` | 独立主机设置 |
 | `0xeb000` | 共用模式记录 |
 | `0xec000–0xf3fff` | 原 Dongle 设置和配对 |
@@ -45,7 +46,7 @@ Dongle 模式通过 Nano 的 DYA 修改左右手键位；Velvet 自定义外观�
 
 右手两份镜像启用 LTO，显示保留 L8 图片、I1 单色输出和 A8 字形支持，关闭未使用的彩色输出后端。保留当前 LVGL 图片绘制依赖的复杂绘制与裁剪支持。DYA 模块和现有主题渲染保留。实际镜像大小、优化后的主题显示和双模连接仍需分别经 Actions 与实机验证。
 
-左手和右手两份镜像均关闭 Watchdog 及其异常自动重启钩子，保留扩大后的线程栈、MPU 栈保护和独立主机的 Devtool 栈用量诊断。CI 从三个目标的最终 `.config` 检查 Watchdog 确实关闭。Pad 与 Nano 接收器配置不随此修改。
+左手和右手两份镜像均关闭 Watchdog 模块。右手独立主机另有 `src/recovery.c`，在工作队列约 8 秒无进展或发生致命错误时自动重启（见 [修复历史](../../docs/fix-history.md)）。各镜像保留扩大后的线程栈、MPU 栈保护和独立主机的 Devtool 栈用量诊断。CI 从三个目标的最终 `.config` 检查 Watchdog 确实关闭。Pad 与 Nano 接收器配置不随此修改。
 
 ## 构建
 

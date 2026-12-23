@@ -33,7 +33,7 @@ int main(void) {
     assert(!velvet_vector_valid(0x20040004, 0x27009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040000, 0x26009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040000, 0x27008, 0x27000, 0x28000));
-    assert(VELVET_SLOT_A_LIMIT == VELVET_SLOT_B_START && VELVET_SLOT_B_LIMIT == VELVET_SLOT_B_NVS);
+    assert(VELVET_SLOT_A_LIMIT == VELVET_SLOT_B_START && VELVET_SLOT_B_LIMIT == VELVET_SYNC_START && VELVET_SYNC_START + 0x5000 == VELVET_SLOT_B_NVS);
     assert(VELVET_SLOT_B_NVS + 0x4000 == VELVET_MODE_JOURNAL);
     assert(VELVET_MODE_JOURNAL + VELVET_PAGE_SIZE == VELVET_SLOT_A_NVS);
     struct velvet_chord_state chord = {0}; bool switched;

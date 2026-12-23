@@ -26,6 +26,7 @@ jobs:
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Host policy and packaging checks
         run: |
+          sh src/keymap_sync/tests/run.sh
           cc -std=c11 -Wall -Wextra -Werror pad/dual/tests/test_policy.c -o /tmp/pad-policy
           /tmp/pad-policy
           python3 pad/dual/tests/test_package.py
@@ -67,6 +68,7 @@ jobs:
             grep -qx 'CONFIG_HWINFO=y' pad/build/dongle/zephyr/.config
             grep -q 'pad_read_history' pad/build/dongle/zephyr/zmk.map
           fi
+          grep -q ks_page_store pad/build/${{ matrix.mode }}/zephyr/zmk.map
           mkdir -p internal
           cp pad/build/${{ matrix.mode }}/zephyr/zmk.uf2 internal/image.uf2
           cp pad/build/${{ matrix.mode }}/zephyr/.config internal/config.txt
@@ -150,6 +152,7 @@ jobs:
         run: west zmk-build -d ./build -q
       - name: Verify receiver capacity and collect
         run: |
+          grep -q ks_nano build/velvet_nano_dongle/zephyr/zmk.map
           python3 - <<'PY'
           from pathlib import Path
           import re

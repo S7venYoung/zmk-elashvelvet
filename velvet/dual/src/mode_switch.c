@@ -15,6 +15,7 @@
 #include "../policy.h"
 #if CONFIG_VELVET_DUAL_SLOT == 1
 #include <zmk/endpoints.h>
+#include "../../../src/keymap_sync/ks_host.h"
 #endif
 LOG_MODULE_REGISTER(velvet_dual, CONFIG_ZMK_LOG_LEVEL);
 BUILD_ASSERT(FIXED_PARTITION_OFFSET(velvet_dual_mode) == VELVET_MODE_JOURNAL);
@@ -69,7 +70,12 @@ static void perform_action(struct k_work *work) {
         err = bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
     } else {
         unsigned next = CONFIG_VELVET_DUAL_SLOT ^ 1;
-        err = image_ready(next) ? store_mode(next) : -ENOEXEC;
+        err = image_ready(next) ? 0 : -ENOEXEC;
+#if CONFIG_VELVET_DUAL_SLOT == 1
+        /* Release held keys first: the export may take a moment. */
+        if (!err) { zmk_endpoint_clear_reports(); ks_before_mode_switch(); }
+#endif
+        if (!err) err = store_mode(next);
     }
     last_error = err;
     if (err) { LOG_ERR("Mode/boot request failed: %d", err); return; }
