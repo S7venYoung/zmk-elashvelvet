@@ -1,4 +1,6 @@
-"""Apply only to the screenless Nano job, after west has populated dependencies."""
+"""Keep Studio and USB from freezing a keyboard host, after west has run.
+Nano gets everything. The right standalone image gets patch_host() only: it uses
+the same Studio transports, but has no watchdog module to extend."""
 from pathlib import Path
 import sys
 
@@ -15,7 +17,7 @@ def edit(path, changes):
     path.write_text(marker + '\n' + text)
 
 
-def patch(app, zephyr, watchdog):
+def patch_host(app):
     studio = app / 'src/studio'
     # CDC drains its FIFO on the same USB queue as serial_cb. A full FIFO cannot
     # make progress until this callback returns. Leave unsent bytes for TX-ready.
@@ -115,6 +117,10 @@ static void nano_restore_hid(struct k_work *work) {
         k_work_reschedule(&nano_restore_work, K_MSEC(25));
     }''', 1),
     ])
+
+
+def patch(app, zephyr, watchdog):
+    patch_host(app)
     # Capture only the executing system handler. Never log keys or RPC payloads.
     edit(zephyr / 'kernel/work.c', [
         ('\t\thandler(work);', '''        extern volatile uintptr_t velvet_running_handler;
@@ -148,4 +154,5 @@ void velvet_freeze_snapshot(uint32_t *handler, uint32_t *seconds) {
 
 
 if __name__ == '__main__':
-    patch(*map(Path, sys.argv[1:]))
+    paths = list(map(Path, sys.argv[1:]))
+    patch_host(*paths) if len(paths) == 1 else patch(*paths)

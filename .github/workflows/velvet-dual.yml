@@ -52,6 +52,12 @@ jobs:
           python3 velvet/dual/prepare_build.py ${{ matrix.mode }}
       - if: matrix.mode == 'host' && inputs.host_trace
         run: echo CONFIG_VELVET_HOST_TRACE=y >> velvet/dual/host.conf
+      - if: matrix.mode == 'host'
+        name: Keep a full USB buffer from freezing the standalone host
+        run: |
+          python3 velvet/dual/tests/test_host_freeze.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
+          python3 scripts/patch_nano_wake.py dependencies/zmk/app
+          grep -q VELVET_NANO_WAKE dependencies/zmk/app/src/studio/uart_rpc_transport.c
       - run: python3 esb/prepare.py install ${{ matrix.mode }}
       - if: matrix.mode == 'left'
         name: Test left key delivery against the patched sources

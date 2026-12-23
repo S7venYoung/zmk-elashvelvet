@@ -65,7 +65,8 @@ def collect(mode, build, output, variant=None):
     symbols = (src / "zmk.map").read_text()
     required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
     if mode == "host":
-        required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start"]
+        required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start",
+                             "velvet_recovery_record"]
     if mode == "left":
         required_symbols += ["velvet_esb_restart", "velvet_boot_diag", "velvet_hop_reset"]
     if idle_only:

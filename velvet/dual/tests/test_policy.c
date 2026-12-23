@@ -4,6 +4,8 @@
 #include "../policy.h"
 #include "../link.h"
 int main(void) {
+    assert(!velvet_stalled(8999, 1000) && velvet_stalled(9000, 1000));
+    assert(!velvet_stalled(1000, UINT32_MAX - 1000) && velvet_stalled(8000, UINT32_MAX - 1000));
     assert(velvet_handoff_policy(0,0,0,0)==VELVET_DIRECT);
     assert(velvet_handoff_policy(0,0x80,0,0)==VELVET_DIRECT);
     assert(velvet_handoff_policy(0x40,0,0,0)==VELVET_RESET_ONCE);

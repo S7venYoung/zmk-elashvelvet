@@ -27,7 +27,8 @@ BUILD_ASSERT(FIXED_PARTITION_OFFSET(storage_partition) ==
              (CONFIG_VELVET_DUAL_SLOT ? VELVET_SLOT_B_NVS : VELVET_SLOT_A_NVS));
 static int action, last_error;
 #if IS_ENABLED(CONFIG_ZMK_STUDIO)
-static uint8_t response[16];
+static uint8_t response[32];
+static size_t response_size;
 #endif
 static struct velvet_chord_state chord;
 static bool image_ready(unsigned mode) {
@@ -97,12 +98,23 @@ bool velvet_dual_matrix_event(uint32_t row, uint32_t col, bool pressed) {
 #if IS_ENABLED(CONFIG_ZMK_STUDIO)
 static bool encode_info(pb_ostream_t *s, const pb_field_t *f, void *const *arg) {
     ARG_UNUSED(arg);
-    return pb_encode_tag_for_field(s, f) && pb_encode_varint(s, sizeof(response) + 2) &&
-           pb_encode_tag(s, PB_WT_STRING, 1) && pb_encode_string(s, response, sizeof(response));
+    return pb_encode_tag_for_field(s, f) && pb_encode_varint(s, response_size + 2) &&
+           pb_encode_tag(s, PB_WT_STRING, 1) && pb_encode_string(s, response, response_size);
 }
 static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     if (req->payload.size != 2 || req->payload.bytes[0] != 8 ||
-        (req->payload.bytes[1] != 1 && req->payload.bytes[1] != 2)) return false;
+        req->payload.bytes[1] < 1 || req->payload.bytes[1] > 3) return false;
+    if (req->payload.bytes[1] == 3) {
+#if CONFIG_VELVET_DUAL_SLOT == 1
+        /* Why the previous run restarted itself. All zero means it did not. */
+        extern size_t velvet_recovery_read(uint8_t *out, size_t size);
+        response_size = velvet_recovery_read(response, sizeof(response));
+        res->funcs.encode = encode_info; res->arg = NULL; return true;
+#else
+        return false;
+#endif
+    }
+    response_size = 16;
     if (req->payload.bytes[1] == 2) schedule_action(1);
     memset(response, 0, sizeof(response)); response[0] = 1;
 #if CONFIG_VELVET_DUAL_SLOT == 1

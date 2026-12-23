@@ -45,6 +45,11 @@ static inline bool velvet_vector_valid(uint32_t sp, uint32_t pc, uint32_t base, 
 }
 struct velvet_image_descriptor { uint32_t mode, base, length, crc; };
 struct velvet_image_table { uint32_t magic, version, count, reserved; struct velvet_image_descriptor image[2]; };
+/* The system workqueue beats every second. Longer than any flash or HCI wait. */
+#define VELVET_STALL_MS 8000u
+static inline bool velvet_stalled(uint32_t now, uint32_t last_beat) {
+    return now - last_beat >= VELVET_STALL_MS;
+}
 struct velvet_chord_state { uint32_t held; bool swallowed, armed, pending; int64_t started; };
 static inline bool velvet_chord_event(struct velvet_chord_state *s, unsigned position,
                                   bool pressed, int64_t now, bool *switch_now) {
