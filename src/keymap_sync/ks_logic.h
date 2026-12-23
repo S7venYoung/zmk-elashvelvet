@@ -14,7 +14,11 @@ static inline void ks_take(const struct ks_ops *ops, int profile, struct ks_snap
         ks_local_addr(profile, i, &layer, &pos);
         ops->read_key(layer, pos, &out->key[i]);
     }
-    for (unsigned i = 0; i < KS_OBJS; i++) ops->read_obj(i, &out->obj[i]);
+    struct ks_obj obj;
+    for (unsigned i = 0; i < KS_OBJS; i++) {
+        ops->read_obj(i, &obj);
+        ks_cell_store(out, i, &obj);
+    }
 }
 /* Newest valid Nano snapshot, or NULL. */
 static inline const struct ks_page *ks_latest(void) {
@@ -40,7 +44,7 @@ static inline uint32_t ks_nano_digest(struct ks_nano *n, const struct ks_ops *op
     }
     for (unsigned i = 0; i < KS_OBJS; i++) {
         ops->read_obj(i, &n->obj);
-        crc = crc32_ieee_update(crc, (const uint8_t *)&n->obj, sizeof(n->obj));
+        crc = crc32_ieee_update(crc, (const uint8_t *)&n->obj, ks_cell_size(i));
     }
     return crc;
 }
@@ -106,7 +110,7 @@ static inline size_t ks_nano_handle(struct ks_nano *n, const struct ks_ops *ops,
         break;
     }
     case KS_PUTOBJ:
-        if (size < 5 || req[2] >= KS_OBJS || req[3] + size - 4 > KS_OBJ_DATA) break;
+        if (size < 5 || req[2] >= KS_OBJS || !ks_len_ok(req[2], req[3] + size - 4)) break;
         if (req[3] == 0) memset(&n->stage, 0, sizeof(n->stage));
         n->owner = source;
         memcpy(n->stage.data + req[3], req + 4, size - 4);
@@ -114,7 +118,7 @@ static inline size_t ks_nano_handle(struct ks_nano *n, const struct ks_ops *ops,
         break;
     case KS_APPLY: {
         uint32_t crc;
-        if (size != 8 || req[2] >= KS_OBJS || req[3] > KS_OBJ_DATA) break;
+        if (size != 8 || req[2] >= KS_OBJS || !ks_len_ok(req[2], req[3])) break;
         memcpy(&crc, req + 4, 4);
         if (req[3] == 0) {
             memset(&n->stage, 0, sizeof(n->stage));
@@ -150,17 +154,19 @@ static inline int ks_fetch(int profile, struct ks_snap *out, uint32_t *digest) {
         memcpy(&out->key[i], reply + 4, (i + 1 < keys ? 2 : 1) * sizeof(out->key[0]));
     }
     for (unsigned o = 0; o < KS_OBJS; o++) {
+        struct ks_obj obj = {0};
         unsigned at = 0, len;
         do {
             int err = ks_exchange((uint8_t[]){KS_GETOBJ, 0, o, at}, 4, reply, &status);
             if (err || status) return err ? err : -EIO;
-            out->obj[o].len = reply[4];
-            len = reply[4] <= KS_OBJ_DATA ? reply[4] : 0;
+            obj.len = reply[4];
+            len = ks_len_ok(o, reply[4]) ? reply[4] : 0;
             unsigned n = len > at ? len - at : 0;
             if (n > KS_CHUNK) n = KS_CHUNK;
-            memcpy(out->obj[o].data + at, reply + 5, n);
+            memcpy(obj.data + at, reply + 5, n);
             at += KS_CHUNK;
         } while (at < len);
+        ks_cell_store(out, o, &obj);
     }
     /* The Nano may have changed between messages. */
     int err = ks_ask_digest(digest);
@@ -188,11 +194,12 @@ static inline int ks_push(int profile, const struct ks_snap *nano, const struct 
     int sent = 0;
     /* Objects first: a key may refer to a macro slot. */
     for (unsigned o = 0; o < KS_OBJS; o++) {
-        const struct ks_obj *mine = &now->obj[o];
-        if (!memcmp(mine, &base->obj[o], sizeof(*mine)) || mine->len > KS_OBJ_DATA ||
-            base->obj[o].len == KS_FOREIGN || !memcmp(mine, &nano->obj[o], sizeof(*mine)) ||
-            memcmp(&nano->obj[o], &last->snap.obj[o], sizeof(*mine))) continue;
-        int err = ks_push_obj(o, mine, &status);
+        struct ks_obj mine;
+        if (ks_cell_same(now, base, o) || !ks_len_ok(o, *ks_cell(now, o)) ||
+            *ks_cell(base, o) == KS_FOREIGN || ks_cell_same(now, nano, o) ||
+            !ks_cell_same(nano, &last->snap, o)) continue;
+        ks_cell_load(now, o, &mine);
+        int err = ks_push_obj(o, &mine, &status);
         if (err) return err;
         ks_diag[status ? KS_D_REFUSED : KS_D_WRITTEN]++;
         sent++;
@@ -249,13 +256,16 @@ static inline int ks_host_import(const struct ks_ops *ops, int profile, struct k
     if (!t) return 0;
     bool known = ks_page_ok(in, KS_IN), base_ok = ks_page_ok(base, KS_BASE);
     if (known && base_ok && in->gen == t->gen && base->gen == t->gen) return 0;
-    bool foreign[KS_OBJS];
+    struct ks_obj obj;
+    bool foreign[KS_OBJS], unsent[KS_OBJS] = {0};
     for (unsigned o = 0; o < KS_OBJS; o++) {
-        foreign[o] = known && base_ok && base->snap.obj[o].len == KS_FOREIGN;
-        const struct ks_obj *want = &t->snap.obj[o];
-        if (want->len > KS_OBJ_DATA ||
-            (known && !memcmp(want, &in->snap.obj[o], sizeof(*want)))) continue;
-        int err = ops->write_obj(o, want);
+        foreign[o] = known && base_ok && *ks_cell(&base->snap, o) == KS_FOREIGN;
+        uint8_t len = *ks_cell(&t->snap, o);
+        if ((len && !ks_len_ok(o, len)) || (known && ks_cell_same(&t->snap, &in->snap, o))) continue;
+        /* First sync: keep a tap dance the Nano has no entry for, and send it. */
+        if (!known && !len && o >= KS_FIRST_TAP) { unsent[o] = true; continue; }
+        ks_cell_load(&t->snap, o, &obj);
+        int err = ops->write_obj(o, &obj);
         foreign[o] = err == -ENOTSUP;
         if (foreign[o]) err = ops->write_obj(o, &(const struct ks_obj){0});
         ks_diag[err < 0 ? KS_D_REFUSED : KS_D_WRITTEN]++;
@@ -273,8 +283,11 @@ static inline int ks_host_import(const struct ks_ops *ops, int profile, struct k
     int err = ops->save_keys();
     if (err < 0) return err;
     ks_take(ops, profile, &work->snap);
-    for (unsigned o = 0; o < KS_OBJS; o++)
-        if (foreign[o]) { memset(&work->snap.obj[o], 0, sizeof(struct ks_obj)); work->snap.obj[o].len = KS_FOREIGN; }
+    for (unsigned o = 0; o < KS_OBJS; o++) {
+        if (!foreign[o] && !unsent[o]) continue;
+        obj = (struct ks_obj){.len = foreign[o] ? KS_FOREIGN : 0};
+        ks_cell_store(&work->snap, o, &obj);
+    }
     work->gen = t->gen; work->aux = 0;
     err = ks_page_store(KS_BASE, work);
     if (err < 0) return err;
@@ -291,7 +304,8 @@ static inline int ks_host_export(const struct ks_ops *ops, int profile, struct k
     bool out_ok = ks_page_ok(out, KS_OUT);
     ks_take(ops, profile, &work->snap);
     for (unsigned o = 0; o < KS_OBJS; o++)
-        if (base->snap.obj[o].len == KS_FOREIGN) work->snap.obj[o] = base->snap.obj[o];
+        if (*ks_cell(&base->snap, o) == KS_FOREIGN)
+            memcpy(work->snap.cell + ks_cell_at(o), ks_cell(&base->snap, o), ks_cell_size(o));
     bool stale = out_ok && out->aux != t->aux; /* an older, unsent copy exists */
     if (!stale && !memcmp(&work->snap, &base->snap, sizeof(work->snap))) return 0;
     work->gen = t->gen;

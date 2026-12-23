@@ -3,6 +3,7 @@
  * Low-priority work queue only: the scratch buffers are shared. */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <zephyr/kernel.h>
 #include <zephyr/sys/iterable_sections.h>
 #include <zephyr/sys/util.h>
@@ -11,11 +12,14 @@
 #include <zmk/behavior.h>
 #include <zmk/keymap.h>
 #include <cormoran/runtime_combo/runtime_combo.h>
+#include <cormoran/runtime_tapdance/runtime_tapdance.h>
 #include <cormoran/zmk/custom_settings.h>
 #include <cormoran/zmk/runtime_macro.h>
 #include "ks_local.h"
 
 BUILD_ASSERT(CONFIG_ZMK_RUNTIME_MACRO_COUNT >= KS_MACROS && CONFIG_ZMK_RUNTIME_COMBO_MAX_COMBOS >= KS_COMBOS);
+BUILD_ASSERT(CONFIG_ZMK_RUNTIME_TAPDANCE_MAX_TAPDANCES == KS_TAPS &&
+             CONFIG_ZMK_RUNTIME_TAPDANCE_NAME_MAX_LEN == KS_TAP_NAME);
 BUILD_ASSERT(CONFIG_ZMK_RUNTIME_MACRO_NAME_MAX_LEN == KS_MACRO_NAME);
 BUILD_ASSERT(CONFIG_ZMK_RUNTIME_MACRO_MAX_BYTES >= KS_MACRO_BODY);
 BUILD_ASSERT(CONFIG_ZMK_RUNTIME_COMBO_MAX_POSITIONS_PER_COMBO >= KS_COMBO_POSITIONS);
@@ -205,7 +209,7 @@ static int write_combo(unsigned slot, const struct ks_obj *in) {
     return err < 0 ? err : zmk_runtime_combo_write_name(slot, name, true);
 }
 
-/* Global tuning: timeout(2), idle(2), slow release, macro tap time(4). */
+/* Global tuning: timeout(2), idle(2), slow release, macro tap time(4), tap dance timeout(2). */
 static void read_globals(struct ks_obj *out) {
     struct zmk_runtime_combo_global_settings g;
     struct zmk_custom_setting_value v;
@@ -216,36 +220,44 @@ static void read_globals(struct ks_obj *out) {
     memcpy(out->data + 2, &g.require_prior_idle_ms, 2);
     out->data[4] = g.slow_release;
     memcpy(out->data + 5, &v.int32_value, 4);
-    out->len = 9;
+    uint16_t dance = zmk_runtime_tapdance_timeout_ms();
+    memcpy(out->data + 9, &dance, 2);
+    out->len = KS_GLOBAL_DATA;
 }
 static int write_globals(const struct ks_obj *in) {
-    uint16_t timeout, idle;
+    uint16_t timeout, idle, dance;
     int32_t tap;
-    if (in->len != 9) return -EINVAL;
+    if (in->len != KS_GLOBAL_DATA) return -EINVAL;
     memcpy(&timeout, in->data, 2);
     memcpy(&idle, in->data + 2, 2);
     memcpy(&tap, in->data + 5, 4);
+    memcpy(&dance, in->data + 9, 2);
     int err = zmk_runtime_combo_write_timeout_ms(timeout, true);
     if (err >= 0) err = zmk_runtime_combo_write_require_prior_idle_ms(idle, true);
     if (err >= 0) err = zmk_runtime_combo_write_slow_release(in->data[4] != 0, true);
+    if (err >= 0) err = zmk_runtime_tapdance_set_timeout_ms(dance, true);
     if (err < 0) return err;
     struct zmk_custom_setting_value v = ZMK_CUSTOM_SETTING_VALUE_INT32(tap);
     return zmk_custom_setting_write_by_key(ZMK_RUNTIME_MACRO_SUBSYSTEM_ID, ZMK_RUNTIME_MACRO_TAP_MS_KEY,
                                            &v, ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST);
 }
 
+#include "ks_dance.h"
+
 static void read_obj(unsigned obj, struct ks_obj *out) {
     memset(out, 0, sizeof(*out));
     if (obj < KS_MACROS) read_macro(obj, out);
     else if (obj < KS_GLOBALS) read_combo(obj - KS_MACROS, out);
-    else read_globals(out);
+    else if (obj == KS_GLOBALS) read_globals(out);
+    else read_dance(obj - KS_FIRST_TAP, out);
 }
 static struct ks_obj current;
 static int write_obj(unsigned obj, const struct ks_obj *in) {
     read_obj(obj, &current);
     if (!memcmp(&current, in, sizeof(current))) return 0; /* spare the flash */
     if (obj < KS_MACROS) return write_macro(obj, in);
-    return obj < KS_GLOBALS ? write_combo(obj - KS_MACROS, in) : write_globals(in);
+    if (obj < KS_GLOBALS) return write_combo(obj - KS_MACROS, in);
+    return obj == KS_GLOBALS ? write_globals(in) : write_dance(obj - KS_FIRST_TAP, in);
 }
 const struct ks_ops ks_local = {.read_key = read_key, .write_key = write_key, .save_keys = save_keys,
                                 .read_obj = read_obj, .write_obj = write_obj};
@@ -264,7 +276,7 @@ bool ks_unsaved(void) {
         {ZMK_RUNTIME_COMBO_SUBSYSTEM_ID, ZMK_RUNTIME_COMBO_SLOW_RELEASE_KEY},
         {ZMK_RUNTIME_COMBO_SUBSYSTEM_ID, ZMK_RUNTIME_COMBO_REQUIRE_PRIOR_IDLE_MS_KEY},
         {ZMK_RUNTIME_MACRO_SUBSYSTEM_ID, ZMK_RUNTIME_MACRO_TAP_MS_KEY}};
-    if (zmk_keymap_check_unsaved_changes()) return true;
+    if (zmk_keymap_check_unsaved_changes() || zmk_runtime_tapdance_has_unsaved_changes()) return true;
     bool unsaved = false;
     (void)zmk_runtime_macro_for_each(macro_unsaved, &unsaved);
     for (unsigned a = 0; a < ARRAY_SIZE(arrays); a++)
@@ -281,5 +293,6 @@ void ks_discard(void) {
     if (zmk_keymap_check_unsaved_changes()) (void)zmk_keymap_discard_changes();
     (void)zmk_custom_settings_discard_scope(ZMK_RUNTIME_MACRO_SUBSYSTEM_ID, NULL, NULL, &count);
     (void)zmk_custom_settings_discard_scope(ZMK_RUNTIME_COMBO_SUBSYSTEM_ID, NULL, NULL, &count);
+    (void)zmk_runtime_tapdance_discard(&count);
     zmk_runtime_combo_invalidate_cache();
 }

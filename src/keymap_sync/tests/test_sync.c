@@ -192,8 +192,9 @@ static void soak(int who) {
             ks_local_addr(who, i, &l, &p); host_key[l][p] = K(kp, rand());
             ks_nano_addr(who, rand() % ks_key_count(who), &l, &p); nano_key[l][p] = K(kp, rand());
             char text[KS_OBJ_DATA + 1] = {0};
-            for (int c = rand() % KS_OBJ_DATA; c >= 0; c--) text[c] = 'a' + rand() % 26;
-            obj(rand() % 2 ? &host_obj[rand() % KS_OBJS] : &nano_obj[rand() % KS_OBJS], text);
+            unsigned o = rand() % KS_OBJS;
+            for (int c = rand() % (ks_cell_size(o) - 1); c >= 0; c--) text[c] = 'a' + rand() % 26;
+            obj(rand() % 2 ? &host_obj[o] : &nano_obj[o], text);
         }
         if (rand() % 4 == 0) store_budget = rand() % 2;
         leave(); store_budget = -1;
@@ -211,6 +212,30 @@ static void soak(int who) {
     assert(dongle() == 1 && enter() == 1); check_equal();
     assert(!memcmp(host_obj, nano_obj, sizeof(nano_obj)));
     lossy = 0;
+}
+
+/* First sync: the Nano's tap dances win, but one it lacks is kept and sent. */
+static void dances(void) {
+    reset(KS_VELVET);
+    unsigned a = KS_FIRST_TAP, b = KS_OBJS - 1;
+    obj(&nano_obj[a], "nano dance"); obj(&host_obj[a], "host dance");
+    obj(&host_obj[b], "a host dance at the full fifty-eight byte size of one cell!");
+    host_obj[b].len = ks_cell_size(b) - 1;
+    memset(host_obj[b].data + host_obj[b].len, 0, KS_OBJ_DATA - host_obj[b].len);
+    obj(&host_obj[0], "host macro");
+    assert(dongle() == 1 && enter() == 1);
+    assert(!memcmp(&host_obj[a], &nano_obj[a], sizeof(host_obj[a])));
+    assert(host_obj[b].len && !host_obj[0].len && !nano_obj[b].len);
+    assert(leave() == 1 && dongle() == 1);
+    assert(!memcmp(&host_obj[b], &nano_obj[b], sizeof(host_obj[b])));
+    assert(enter() == 1 && leave() == 0);
+    memset(&host_obj[b], 0, sizeof(host_obj[b])); /* deleting works both ways */
+    assert(leave() == 1 && dongle() == 1 && !nano_obj[b].len && enter() == 1);
+    memset(&nano_obj[a], 0, sizeof(nano_obj[a]));
+    assert(dongle() == 1 && enter() == 1 && !host_obj[a].len);
+    size_t end = 0;
+    for (unsigned o = 0; o < KS_OBJS; o++) { assert(ks_cell_at(o) == end); end += ks_cell_size(o); }
+    assert(end == KS_CELLS);
 }
 
 static bool widen(struct ks_key *k) { k->id = 0xabcd; if (k->p1 == 9) return false; return true; }
@@ -243,6 +268,6 @@ static void hostile(void) {
 int main(void) {
     kp = ks_name_id("key_press"); mo = ks_name_id("momentary_layer"); none = ks_name_id("none");
     rgb = ks_name_id("rgb_ug"); boot = ks_name_id("bootload");
-    velvet(); pad(); soak(KS_VELVET); soak(KS_PAD); macros(); hostile();
+    velvet(); pad(); dances(); soak(KS_VELVET); soak(KS_PAD); macros(); hostile();
     puts("Keymap sync: first import, two-way edits, conflicts, refusals, Pad layers, loss and power cuts passed");
 }
