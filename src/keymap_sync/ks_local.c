@@ -91,6 +91,7 @@ static void read_macro(unsigned slot, struct ks_obj *out) {
     int n = zmk_runtime_macro_read(name, raw, sizeof(raw), &size);
     if (n >= 0) n = ks_macro_convert(raw, size, out->data + 1 + len, KS_MACRO_BODY, step_to_nano);
     if (n < 0) { memset(out->data, 0, sizeof(out->data)); out->len = KS_UNSYNC; return; }
+    if (!n) return; /* a discarded, never saved macro is left behind empty */
     out->data[0] = len;
     memcpy(out->data + 1, name, len);
     memset(out->data + 1 + len + n, 0, sizeof(out->data) - 1 - len - n);
@@ -107,6 +108,7 @@ static int write_macro(unsigned slot, const struct ks_obj *in) {
     memcpy(name, in->data + 1, len);
     int size = ks_macro_convert(in->data + 1 + len, in->len - 1 - len, raw, sizeof(raw), step_to_local);
     if (size < 0) return -ENOTSUP;
+    if (!size) return -EINVAL;
     int err = zmk_runtime_macro_validate_encoded(raw, size);
     if (err < 0) return err;
     if (used && !strcmp(old, name))
@@ -275,6 +277,7 @@ bool ks_unsaved(void) {
 }
 void ks_discard(void) {
     uint32_t count;
+    if (!ks_unsaved()) return;
     if (zmk_keymap_check_unsaved_changes()) (void)zmk_keymap_discard_changes();
     (void)zmk_custom_settings_discard_scope(ZMK_RUNTIME_MACRO_SUBSYSTEM_ID, NULL, NULL, &count);
     (void)zmk_custom_settings_discard_scope(ZMK_RUNTIME_COMBO_SUBSYSTEM_ID, NULL, NULL, &count);
