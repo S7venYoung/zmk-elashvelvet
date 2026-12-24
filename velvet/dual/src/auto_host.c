@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Standalone image: listen for the Nano now and then, and return to Dongle
  * mode when it is plugged into a running computer. */
+#include <string.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -14,13 +15,32 @@ LOG_MODULE_REGISTER(velvet_auto, CONFIG_ZMK_LOG_LEVEL);
 
 #define START_MS 5000
 #define QUIET_MS 2000u
-#define LISTEN_MS 1200
+#define LISTEN_MS 2000
 #define REST_MS 3000
 
 extern void velvet_wake_radio(void);
 extern bool ks_unsaved(void);
 static atomic_t scanning, heard, last_key;
+static atomic_t diag_scans, diag_reports, diag_mfg_ab, diag_heard, diag_err;
+static atomic_t diag_last_byte3, diag_last_len;
+static atomic_t diag_flags;
 static K_SEM_DEFINE(finish, 0, 1);
+
+void velvet_auto_diag_read(uint8_t out[24]);
+void velvet_auto_diag_read(uint8_t out[24]) {
+    uint32_t words[5] = {
+        (uint32_t)atomic_get(&diag_scans),
+        (uint32_t)atomic_get(&diag_reports),
+        (uint32_t)atomic_get(&diag_mfg_ab),
+        (uint32_t)atomic_get(&diag_heard),
+        (uint32_t)atomic_get(&diag_err),
+    };
+    memcpy(out, words, sizeof(words));
+    out[20] = (uint8_t)atomic_get(&diag_flags);
+    out[21] = (uint8_t)atomic_get(&diag_last_byte3);
+    out[22] = (uint8_t)atomic_get(&diag_last_len);
+    out[23] = (uint8_t)velvet_mode_held();
+}
 
 /* Read by the ESB grant callback: yield short gaps only during a scan. */
 bool velvet_host_scanning(void);
@@ -41,17 +61,28 @@ ZMK_LISTENER(velvet_auto, on_key);
 ZMK_SUBSCRIPTION(velvet_auto, zmk_position_state_changed);
 
 static bool find_frame(struct bt_data *data, void *found) {
-    if (data->type == BT_DATA_MANUFACTURER_DATA && velvet_is_nano_frame(data->data, data->data_len))
-        *(bool *)found = true;
+    if (data->type == BT_DATA_MANUFACTURER_DATA) {
+        if (data->data_len >= 4 && data->data[0] == 0xff &&
+            data->data[1] == 0xff && data->data[2] == 0xab) {
+            atomic_inc(&diag_mfg_ab);
+            atomic_set(&diag_last_byte3, data->data[3]);
+            atomic_set(&diag_last_len, data->data_len);
+        }
+        if (velvet_is_nano_frame(data->data, data->data_len)) {
+            *(bool *)found = true;
+        }
+    }
     return !*(bool *)found;
 }
 static void on_report(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
     ARG_UNUSED(info);
+    atomic_inc(&diag_reports);
     /* Parsing consumes the buffer. Leave the original for other listeners. */
     struct net_buf_simple copy = *data;
     bool found = false;
     bt_data_parse(&copy, find_frame, &found);
     if (!found) return;
+    atomic_inc(&diag_heard);
     atomic_set(&heard, 1);
     end_listening();
 }
@@ -75,7 +106,8 @@ static int listen(void) {
     atomic_set(&heard, 0);
     k_sem_reset(&finish);
     err = bt_le_scan_start(&param, NULL);
-    if (err) return err;
+    if (err) { atomic_set(&diag_err, err); return err; }
+    atomic_inc(&diag_scans);
     running = true;
     atomic_set(&scanning, 1);
     /* A key pressed while the scan was starting did not see "scanning". */
@@ -94,20 +126,32 @@ void velvet_auto_run(void *a, void *b, void *c) {
     bt_le_scan_cb_register(&callbacks);
     for (;;) {
         /* Stay put when chosen by hand, while typing, or while USB is ready. */
-        if (velvet_mode_held() || typed_recently() || zmk_usb_is_hid_ready()) {
+        bool held = velvet_mode_held();
+        bool typed = typed_recently();
+        bool usb = zmk_usb_is_hid_ready();
+        atomic_set(&diag_flags, (held ? 1 : 0) | (typed ? 2 : 0) | (usb ? 4 : 0) |
+                   (ks_unsaved() ? 8 : 0));
+        if (held || typed || usb) {
             k_sleep(K_SECONDS(1));
             continue;
         }
         int result = listen();
         if (result < 0) {
-            if (result != -EINTR) LOG_WRN("Nano search failed (%d)", result);
+            if (result != -EINTR) {
+                atomic_set(&diag_err, result);
+                LOG_WRN("Nano search failed (%d)", result);
+            }
             k_sleep(K_SECONDS(1));
             continue;
         }
-        if (velvet_presence(velvet_mode_held(), result) == VELVET_GO_DONGLE &&
-            !ks_unsaved() && !typed_recently()) {
-            /* Never drop edits that Studio has not saved yet. */
-            velvet_auto_go_dongle();
+        if (velvet_presence(velvet_mode_held(), result) == VELVET_GO_DONGLE) {
+            bool unsaved = ks_unsaved();
+            bool recent = typed_recently();
+            atomic_set(&diag_flags, (recent ? 2 : 0) | (unsaved ? 8 : 0) | 16);
+            if (!unsaved && !recent) {
+                /* Never drop edits that Studio has not saved yet. */
+                velvet_auto_go_dongle();
+            }
         }
         k_sleep(K_MSEC(REST_MS));
     }

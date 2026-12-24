@@ -163,7 +163,17 @@ static bool encode_info(pb_ostream_t *s, const pb_field_t *f, void *const *arg) 
 }
 static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     if (req->payload.size != 2 || req->payload.bytes[0] != 8 ||
-        req->payload.bytes[1] < 1 || req->payload.bytes[1] > 3) return false;
+        req->payload.bytes[1] < 1 || req->payload.bytes[1] > 4) return false;
+    if (req->payload.bytes[1] == 4) {
+#if CONFIG_VELVET_DUAL_SLOT == 1
+        extern void velvet_auto_diag_read(uint8_t out[24]);
+        velvet_auto_diag_read(response);
+        response_size = 24;
+        res->funcs.encode = encode_info; res->arg = NULL; return true;
+#else
+        return false;
+#endif
+    }
     if (req->payload.bytes[1] == 3) {
 #if CONFIG_VELVET_DUAL_SLOT == 1
         /* Why the previous run restarted itself. All zero means it did not. */
