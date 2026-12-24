@@ -38,26 +38,18 @@ int main(void) {
     words[6] = VELVET_MODE_MAGIC | VELVET_MODE_HOLD; words[7] = ~words[6];
     assert(velvet_read_record(words, 8) == 3); /* Hold without standalone is not valid. */
     /* Leaving Dongle mode. */
-    assert(!velvet_dongle_lost(true, 5999, 0) && velvet_dongle_lost(true, 6000, 0));
-    assert(!velvet_dongle_lost(false, 9999, 0) && velvet_dongle_lost(false, 10000, 0));
+    assert(!velvet_dongle_lost(true, 2999, 0) && velvet_dongle_lost(true, 3000, 0));
+    assert(!velvet_dongle_lost(false, 4999, 0) && velvet_dongle_lost(false, 5000, 0));
     assert(!velvet_dongle_lost(true, 5, UINT32_MAX - 10));
     /* Only the Nano's own frame counts, not other scanner broadcasts. */
     uint8_t frame[17] = {0xff, 0xff, 0xab, 0xce, 1};
     assert(velvet_is_nano_frame(frame, 17) && !velvet_is_nano_frame(frame, 16));
     frame[3] = 0xcd; assert(!velvet_is_nano_frame(frame, 17));
-    /* Plugged in: follow at once. Chosen by hand: wait for unplug, then follow. */
-    uint8_t misses = 0;
-    assert(velvet_presence(&misses, false, true) == VELVET_GO_DONGLE);
-    for (int i = 0; i < 9; i++) assert(velvet_presence(&misses, false, false) == VELVET_STAY);
-    misses = 0;
-    for (int i = 0; i < 9; i++) assert(velvet_presence(&misses, true, true) == VELVET_STAY);
-    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
-    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
-    assert(velvet_presence(&misses, true, true) == VELVET_STAY); /* Two misses are not an unplug. */
-    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
-    assert(velvet_presence(&misses, true, false) == VELVET_STAY);
-    assert(velvet_presence(&misses, true, false) == VELVET_RELEASE_HOLD);
-    assert(velvet_presence(&misses, false, true) == VELVET_GO_DONGLE);
+    /* Prefer Dongle when not held; chosen by hand never auto-switches back. */
+    assert(velvet_presence(false, true) == VELVET_GO_DONGLE);
+    assert(velvet_presence(false, false) == VELVET_STAY);
+    assert(velvet_presence(true, true) == VELVET_STAY);
+    assert(velvet_presence(true, false) == VELVET_STAY);
     assert(velvet_vector_valid(0x20040000, 0x27009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040004, 0x27009, 0x27000, 0x28000));
     assert(!velvet_vector_valid(0x20040000, 0x26009, 0x27000, 0x28000));

@@ -12,10 +12,10 @@
 
 LOG_MODULE_REGISTER(velvet_auto, CONFIG_ZMK_LOG_LEVEL);
 
-#define START_MS 15000
-#define QUIET_MS 5000u
-#define LISTEN_MS 2000
-#define REST_MS 10000
+#define START_MS 5000
+#define QUIET_MS 2000u
+#define LISTEN_MS 1200
+#define REST_MS 3000
 
 extern void velvet_wake_radio(void);
 extern bool ks_unsaved(void);
@@ -91,11 +91,10 @@ static int listen(void) {
 __attribute__((used, noinline))
 void velvet_auto_run(void *a, void *b, void *c) {
     ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
-    uint8_t misses = 0;
     bt_le_scan_cb_register(&callbacks);
     for (;;) {
-        /* A cable means the user wants this mode, and may be using Studio. */
-        if (typed_recently() || zmk_usb_is_hid_ready()) {
+        /* Stay put when chosen by hand, while typing, or while USB is ready. */
+        if (velvet_mode_held() || typed_recently() || zmk_usb_is_hid_ready()) {
             k_sleep(K_SECONDS(1));
             continue;
         }
@@ -105,16 +104,10 @@ void velvet_auto_run(void *a, void *b, void *c) {
             k_sleep(K_SECONDS(1));
             continue;
         }
-        switch (velvet_presence(&misses, velvet_mode_held(), result)) {
-        case VELVET_GO_DONGLE:
+        if (velvet_presence(velvet_mode_held(), result) == VELVET_GO_DONGLE &&
+            !ks_unsaved() && !typed_recently()) {
             /* Never drop edits that Studio has not saved yet. */
-            if (!ks_unsaved() && !typed_recently()) velvet_auto_go_dongle();
-            break;
-        case VELVET_RELEASE_HOLD:
-            velvet_auto_release_hold();
-            break;
-        default:
-            break;
+            velvet_auto_go_dongle();
         }
         k_sleep(K_MSEC(REST_MS));
     }

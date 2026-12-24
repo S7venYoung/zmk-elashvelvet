@@ -98,13 +98,6 @@ bool velvet_mode_held(void) {
     return velvet_read_record((const void *)VELVET_MODE_JOURNAL, VELVET_PAGE_SIZE / 4) &
            VELVET_MODE_HOLD;
 }
-static void release_hold(struct k_work *work) {
-    ARG_UNUSED(work);
-    int err = store_mode(1, false);
-    if (err) LOG_WRN("Mode hold not released: %d", err);
-}
-static K_WORK_DEFINE(release_work, release_hold);
-void velvet_auto_release_hold(void) { k_work_submit(&release_work); }
 void velvet_auto_go_dongle(void) { schedule_action(1); }
 #else
 /* Leave Dongle mode when a key is pressed and the Nano stays unreachable.
@@ -135,9 +128,9 @@ static void fall_back(struct k_work *work) {
         k_work_reschedule(&fallback_work, K_MSEC(50));
         return;
     }
-    /* Never reached since power-on: do not bounce back to a Nano that is
-     * visible but does not answer. */
-    hold_next = !linked_once;
+    /* Automatic fallback always prefers Dongle mode once the Nano is back;
+     * only a manual switch holds standalone mode. */
+    hold_next = false;
     action = 1;
     k_work_reschedule(&action_work, K_NO_WAIT);
 }
