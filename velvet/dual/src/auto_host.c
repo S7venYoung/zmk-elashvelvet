@@ -133,13 +133,14 @@ void velvet_auto_run(void *a, void *b, void *c) {
     ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
     bt_le_scan_cb_register(&callbacks);
     for (;;) {
-        /* Stay put when chosen by hand, while typing, or while USB is ready. */
+        /* Stay put when chosen by hand or while typing. A charging cable
+         * should not block returning to Dongle; unsaved Studio edits still do. */
         bool held = velvet_mode_held();
         bool typed = typed_recently();
         bool usb = zmk_usb_is_hid_ready();
         atomic_set(&diag_flags, (held ? 1 : 0) | (typed ? 2 : 0) | (usb ? 4 : 0) |
                    (ks_unsaved() ? 8 : 0));
-        if (held || typed || usb) {
+        if (held || typed) {
             k_sleep(K_SECONDS(1));
             continue;
         }
