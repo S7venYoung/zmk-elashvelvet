@@ -64,10 +64,10 @@ def collect(mode, build, output, variant=None):
             assert len(positions) == layout.count("&key_physical_attrs") == 61
             assert "pad_fn {" not in dts
     symbols = (src / "zmk.map").read_text()
-    required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event"]
+    required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event", "velvet_recovery_record"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start",
-                             "velvet_recovery_record", "velvet_auto_run"]
+                             "velvet_auto_run"]
     if mode in ("host", "dongle"):
         required_symbols.append("ks_page_store")
     if mode == "left":

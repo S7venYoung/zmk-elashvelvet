@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT */
-/* Standalone host only. A frozen host never sends the release of a held key,
- * so the computer repeats it forever. Restart instead, and keep the reason.
+/* Both right-hand images. A frozen host never sends the release of a held key,
+ * so the computer repeats it forever, and a frozen Dongle image stays dead until
+ * reset. Restart instead, and keep the reason.
  * No hardware watchdog: it would keep running into the UF2 bootloader. */
 #include <string.h>
 #include <zephyr/fatal.h>

@@ -4,6 +4,7 @@
 #include <zephyr/dt-bindings/gpio/gpio.h>
 #include <zephyr/kernel.h>
 #include <hal/nrf_gpio.h>
+#include <cmsis_core.h>
 
 #define MATRIX DT_CHOSEN(zmk_kscan)
 #define PIN(node, prop, i) \
@@ -22,11 +23,27 @@ static const uint8_t cols[] = { DT_FOREACH_PROP_ELEM(MATRIX, col_gpios, PIN) };
 BUILD_ASSERT(ARRAY_SIZE(rows) == 5);
 BUILD_ASSERT(ARRAY_SIZE(cols) == (IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) ? 7 : 6));
 
+/* SYSTEMOFF must not cut a running radio transfer. ESB cannot stop a transmit
+ * itself, and a keyboard that has just lost the Nano transmits all the time.
+ * irq_lock() does not hold back the radio interrupts, so mask everything. */
+static void stop_radio(void) {
+    __disable_irq();
+    NRF_PPI->CHENCLR = 0xffffffffu;
+    NRF_RADIO->SHORTS = 0;
+    NRF_RADIO->INTENCLR = 0xffffffffu;
+    NRF_RADIO->TASKS_DISABLE = 1;
+    /* Normally a few microseconds. Bounded, because sleep must not hang. */
+    for (int i = 0; i < 1000 && NRF_RADIO->STATE != RADIO_STATE_STATE_Disabled; ++i) k_busy_wait(1);
+    NRF_RADIO->POWER = 0;
+    __DSB();
+}
+
 /* Final step after device suspend, with IRQs locked until SYSTEMOFF.
  * The normal GPIO driver and kscan resume only on the next boot. */
 void velvet_arm_matrix_wake(void);
 __attribute__((used, noinline))
 void velvet_arm_matrix_wake(void) {
+    stop_radio();
     for (size_t i = 0; i < ARRAY_SIZE(cols); ++i) {
         nrf_gpio_pin_set(cols[i]);
         nrf_gpio_cfg_output(cols[i]);

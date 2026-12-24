@@ -36,9 +36,52 @@ def test_patch_contract(app):
         activity = once["src/activity.c"]
         assert activity.index("zmk_pm_suspend_devices()") < activity.index("velvet_arm_matrix_wake();") < activity.index("sys_poweroff();")
         assert activity.index("zmk_pm_resume_devices();") < activity.index("(void)note_activity();")
+        test_usb_grace(activity)
         for name in paths[3:]:
             assert once[name] == originals[name]
     assert {path: (app / path).read_text() for path in paths} == originals
+
+
+def test_usb_grace(activity):
+    """Run the patched handler: a USB loss after a long idle must not sleep at once."""
+    body = activity[activity.index("void activity_work_handler("):activity.index("K_WORK_DEFINE(activity_work,")]
+    code = r"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#define IS_ENABLED(x) x
+#define CONFIG_ZMK_SLEEP 1
+#define CONFIG_VELVET_DUAL_RIGHT 1
+#define CONFIG_VELVET_DUAL_LEFT 0
+#define LOG_ERR(...)
+enum { ZMK_ACTIVITY_ACTIVE, ZMK_ACTIVITY_IDLE, ZMK_ACTIVITY_SLEEP };
+struct k_work;
+static struct { uint32_t sleep_ms, idle_ms; } activity_settings = {7200000, 15000};
+static uint32_t now, activity_last_uptime; static bool usb; static int off;
+static uint32_t k_uptime_get(void) { return now; }
+static bool is_usb_power_present(void) { return usb; }
+static int set_state(int s) { return s; }
+static int note_activity(void) { return 0; }
+static int zmk_pm_suspend_devices(void) { return 0; }
+static void zmk_pm_resume_devices(void) {}
+static int irq_lock(void) { return 0; }
+void velvet_arm_matrix_wake(void) {}
+static void sys_poweroff(void) { off++; }
+""" + body + r"""
+static void until(uint32_t end) { for (; now < end; now += 1000) activity_work_handler(NULL); }
+int main(void) {
+    usb = true; until(36000000); assert(!off);          /* 10 h on USB */
+    usb = false; until(36000000 + 7199000); assert(!off); /* hub restart: stay awake */
+    until(36000000 + 7203000); assert(off);              /* still sleeps on battery */
+    now = 0; off = 0; return 0;
+}
+"""
+    with tempfile.TemporaryDirectory() as temporary:
+        source = Path(temporary) / "t.c"
+        source.write_text(code)
+        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wno-unused-function", str(source), "-o", temporary + "/t"], check=True)
+        subprocess.run([temporary + "/t"], check=True)
 
 
 def test_pad_files_unchanged():

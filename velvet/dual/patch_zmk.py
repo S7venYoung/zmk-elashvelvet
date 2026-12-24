@@ -20,6 +20,18 @@ def patch(app):
     extern void velvet_link_start(void);
     velvet_link_start();
 #endif /* VELVET_LINK_START */""", "VELVET_LINK_START")
+    # Unplugging after hours on USB must start a new timeout. Otherwise a hub
+    # restart sends the keyboard into deep sleep at once.
+    replace(app / "src/activity.c", """    if (activity_settings.sleep_ms > 0 && inactive_time > activity_settings.sleep_ms &&
+        !is_usb_power_present()) {""", """#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+    static int32_t velvet_usb_seen;
+    if (is_usb_power_present()) velvet_usb_seen = current;
+    int32_t velvet_unplugged_ms = current - velvet_usb_seen;
+#else
+    int32_t velvet_unplugged_ms = INT32_MAX;
+#endif /* VELVET_USB_GRACE */
+    if (activity_settings.sleep_ms > 0 && inactive_time > activity_settings.sleep_ms &&
+        velvet_unplugged_ms > activity_settings.sleep_ms && !is_usb_power_present()) {""", "VELVET_USB_GRACE")
     replace(app / "src/activity.c", "        sys_poweroff();", """
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
         extern void velvet_arm_matrix_wake(void);
