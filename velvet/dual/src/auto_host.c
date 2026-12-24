@@ -108,8 +108,10 @@ static int listen(void) {
         if (err && err != -EALREADY) return err;
         running = false;
     }
+    /* Nano puts its manufacturer frame in piggyback_sd (scan response) when
+     * BT_LE_ADV_OPT_FORCE_NAME_IN_AD is enabled, so passive scan never sees it. */
     const struct bt_le_scan_param param = {
-        .type = BT_LE_SCAN_TYPE_PASSIVE, .interval = 48, .window = 48,
+        .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 48,
     };
     atomic_set(&heard, 0);
     k_sem_reset(&finish);
