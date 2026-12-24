@@ -14,7 +14,14 @@ void apply_hop_channel(void) {}
 """ + text[j:])
     swap(ts, "static volatile bool m_in_timeslot = false;", """static volatile bool m_in_timeslot = false;
 extern void velvet_grant_service(void);
-extern bool velvet_grant_retune(void);""")
+extern bool velvet_grant_retune(void);
+static void velvet_quiet_timer(void) {
+    nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE0_MASK |
+                          NRF_TIMER_INT_COMPARE1_MASK | NRF_TIMER_INT_COMPARE2_MASK);
+    nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE0);
+    nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE1);
+    nrf_timer_event_clear(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE2);
+}""")
     anchor = "                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_EXTEND;"
     swap(ts, anchor, """                if (velvet_grant_retune()) {
                     nrf_timer_int_disable(NRF_TIMER0, NRF_TIMER_INT_COMPARE1_MASK);
@@ -26,6 +33,23 @@ extern bool velvet_grant_retune(void);""")
 """ + anchor)
     swap(ts, "            // Set next trigger time to be the current + Timer expiry early",
          "            velvet_grant_service();\n            // Rearm both compares.")
+    # Deep sleep closes the session from the system workqueue, which the MPSL
+    # worker cannot preempt. A compare that fires in between was left pending,
+    # so this top-priority callback ran forever: no sleep, no keys, no recovery.
+    swap(ts, """            if (!m_sess_open) {
+                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_NONE;
+                p_ret_val = &signal_callback_return_param;
+                break;
+            }
+
+            if(nrf_timer_event_check(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE0)) {""", """            if (!m_sess_open) {
+                velvet_quiet_timer();
+                set_timeslot_active_status(false);
+                signal_callback_return_param.callback_action = MPSL_TIMESLOT_SIGNAL_ACTION_END;
+                return &signal_callback_return_param;
+            }
+
+            if(nrf_timer_event_check(NRF_TIMER0, NRF_TIMER_EVENT_COMPARE0)) {""")
     # A failed extension has already released ESB. Do not stop RX a second
     # time from a work item. The ordinary STOPPED callback owns shutdown.
     if mode == "host":

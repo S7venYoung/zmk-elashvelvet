@@ -123,6 +123,19 @@ static int run(uint32_t until) {
     }
     return -1;
 }
+/* Deep sleep: close at any moment of a grant, also right after an extension.
+ * The grant must end soon, with the radio off and nothing left pending. */
+static void check_close(void) {
+    for (uint32_t at = 0; at < 30000; at += 7) {
+        m_sess_open = true;
+        start();
+        assert(run(at) == -1);
+        unsigned before = served;
+        m_sess_open = false;
+        assert(run(at + 20000) == MPSL_TIMESLOT_SIGNAL_ACTION_END);
+        assert(now - at <= 10000 && !active && served == before && !(events & inten));
+    }
+}
 int main(void) {
     zmk_split_esb_timeslot_init(owner);
     m_sess_open = true;
@@ -138,9 +151,8 @@ int main(void) {
     start(); extend_ok = false; served = 0;
     assert(run(10000) == MPSL_TIMESLOT_SIGNAL_ACTION_REQUEST);
     assert(!active && now < 9000 && served >= 4 && served <= 6 && !(events & inten & 4u));
-    /* Closing the session stops the tick without holding the callback. */
-    extend_ok = true; start(); served = 0; m_sess_open = false;
-    assert(run(5000) == -1 && !served);
+    extend_ok = true;
+    check_close();
     puts("Left tick: 1 ms service, prompt retune, refused extension and close passed");
 }
 """
@@ -166,6 +178,7 @@ int main(void) {
     scan_pause = 0; scanning = false;
     start();
     assert(run(1000000) == -1 && active && !scan_pause);
+    check_close();
     puts("Right host: uninterrupted grants, and 20 ms grants only while searching passed");
 }
 """
