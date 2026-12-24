@@ -21,7 +21,7 @@ int main(void) {
     }
     edge_pack(&h,p,++now,33,0,129);
     edge_pack(&h,p,++now,33,0,1);
-    now+=151;
+    now+=EDGE_MS+1;
     edge_pack(&h,p,now,33,0,-1);
     assert(!p[5] && edge_take(&rx,p,false)==0);
     edge_pack(&h,p,++now,33,0,130);

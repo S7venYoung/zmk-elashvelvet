@@ -90,8 +90,8 @@ static void unacked_keys(void){
     /* Never flush below a transaction started after the failure. */
     idle=false;velvet_drop_tx();velvet_grant_service();EXPECT(3,4,5,6);idle=true;
     /* Repeated grant loss does not renew the age limit. */
-    cycles+=2000;ownership(0);ownership(1);EXPECT(3,4,5,6);
-    cycles+=3000;put(7,true);ownership(0);ownership(1);EXPECT(7);
+    cycles+=k_ms_to_cyc_ceil32(RESEND_MS)-1;ownership(0);ownership(1);EXPECT(3,4,5,6);
+    cycles+=2;put(7,true);ownership(0);ownership(1);EXPECT(7);
     /* A full FIFO keeps older unacked keys ahead of new ones. */
     ownership(0);full=1;ownership(1);assert(!count);put(8,true);
     full=0;velvet_grant_service();EXPECT(7,8);

@@ -283,6 +283,8 @@ def adapt(mode, module, app, cache=None):
         serialize(src, mode, swap)
     if mode == 'host':
         host_scan_windows(src)
+        from grant import service_tick
+        service_tick(src/'timeslot.c', swap)
         # Start exactly once after BT/settings initialization, not during SYS_INIT.
         swap(src/'esb_link.c',
              '    zmk_split_esb_timeslot_init(ownership);\n    zmk_split_esb_timeslot_open_session();\n    hop_start();',

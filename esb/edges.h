@@ -8,7 +8,7 @@
  * The receiver removes it before parsing sensor totals. */
 #define EDGE_BYTES 16
 #define EDGE_MAX 10
-#define EDGE_MS 150
+#define EDGE_MS 300
 #define EDGE_TAG 0xfa
 struct edge_history {
     uint32_t tick[EDGE_MAX];

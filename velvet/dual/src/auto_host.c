@@ -14,13 +14,13 @@
 LOG_MODULE_REGISTER(velvet_auto, CONFIG_ZMK_LOG_LEVEL);
 
 #define START_MS 5000
-#define QUIET_MS 2000u
+#define QUIET_MS 3000u
 #define LISTEN_MS 2000
 #define REST_MS 3000
 
 extern void velvet_wake_radio(void);
 extern bool ks_unsaved(void);
-static atomic_t scanning, heard, last_key;
+static atomic_t scanning, heard, last_key, held_lo, held_hi;
 static atomic_t diag_scans, diag_reports, diag_mfg_ab, diag_heard, diag_err;
 static atomic_t diag_last_byte3, diag_last_len;
 static atomic_t diag_flags;
@@ -53,6 +53,13 @@ static void end_listening(void) {
 }
 /* Keys from either half. The first one gives the radio back at once. */
 static int on_key(const zmk_event_t *eh) {
+    const struct zmk_position_state_changed *ev = as_zmk_position_state_changed(eh);
+    if (ev && ev->position < 64) {
+        atomic_t *word = ev->position < 32 ? &held_lo : &held_hi;
+        atomic_val_t bit = (atomic_val_t)(1u << (ev->position & 31u));
+        if (ev->state) atomic_or(word, bit);
+        else atomic_and(word, ~bit);
+    }
     atomic_set(&last_key, (atomic_val_t)k_uptime_get_32());
     end_listening();
     return ZMK_EV_EVENT_BUBBLE;
@@ -89,7 +96,8 @@ static void on_report(const struct bt_le_scan_recv_info *info, struct net_buf_si
 static struct bt_le_scan_cb callbacks = {.recv = on_report};
 
 static bool typed_recently(void) {
-    return k_uptime_get_32() - (uint32_t)atomic_get(&last_key) < QUIET_MS;
+    return atomic_get(&held_lo) || atomic_get(&held_hi) ||
+           k_uptime_get_32() - (uint32_t)atomic_get(&last_key) < QUIET_MS;
 }
 /* 1: heard the Nano, 0: listened to the end without it, negative: no result. */
 static int listen(void) {

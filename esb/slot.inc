@@ -42,7 +42,7 @@ bool velvet_slot_active(void) {
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
 /* Preserve left key bursts across short BLE windows. Producer is serialized
  * by submit_payload's IRQ lock. The MPSL callback drains published slots. */
-#define HOLD_COUNT 8
+#define HOLD_COUNT 16
 static struct esb_payload held[HOLD_COUNT];
 static atomic_t head, tail, radio_timeout;
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
@@ -78,7 +78,7 @@ void velvet_left_stats(uint32_t *out) {
  * key events out first. All state below is touched only in MPSL callbacks.
  * A lost ACK can duplicate an event. The receiver drops it by sequence. */
 #define RESEND_COUNT 16
-#define RESEND_MS 150 /* EDGE_MS. Older keys reconcile from the bitmap. */
+#define RESEND_MS 300 /* EDGE_MS. Older keys reconcile from the bitmap. */
 struct resend_entry { struct esb_payload payload; uint32_t at; };
 static struct resend_entry resend[RESEND_COUNT];
 static unsigned resend_count, written;
