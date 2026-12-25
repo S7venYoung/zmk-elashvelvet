@@ -144,7 +144,7 @@ static void watch_thread(void *a, void *b, void *c) {
     for (;;) {
         if (!atomic_get(&connected) && ensure_identity()) {
             const struct bt_le_scan_param param = {
-                .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 24,
+                .type = BT_LE_SCAN_TYPE_PASSIVE, .interval = 320, .window = 80,
             };
             atomic_set(&nano_seen, 0);
             if (!bt_le_scan_start(&param, NULL)) {

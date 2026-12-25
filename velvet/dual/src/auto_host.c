@@ -133,6 +133,15 @@ static bool typed_recently(void) {
 }
 /* 1: heard the Nano, 0: listened to the end without it, negative: no result. */
 static int listen(void) {
+#if !IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+    /* In pure BLE Split host mode, central.c already runs the scanner and
+     * delivers every report to our registered callback. Do not contend with it. */
+    atomic_set(&heard, 0);
+    k_sem_reset(&finish);
+    bool cut = typed_recently() || k_sem_take(&finish, K_MSEC(LISTEN_MS)) == 0;
+    if (atomic_get(&heard)) return 1;
+    return cut ? -EINTR : 0;
+#else
     static bool running;
     int err;
     if (running) {
@@ -160,6 +169,7 @@ static int listen(void) {
     if (!err || err == -EALREADY) running = false;
     if (atomic_get(&heard)) return 1;
     return cut ? -EINTR : 0;
+#endif
 }
 
 __attribute__((used, noinline))
