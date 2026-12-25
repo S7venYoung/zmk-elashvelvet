@@ -203,15 +203,20 @@ static void refresh(lv_timer_t *timer){
   text(packed,3,55,line,1);
 #elif IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
   extern void velvet_left_ble_diag(int *out_err, uint8_t *out_flags);
+  extern void velvet_left_ble_link_diag(uint8_t *out_conn, uint16_t *out_reason,
+                                        uint8_t *out_sec_lvl, uint8_t *out_sec_err);
   extern void velvet_left_adv_diag(uint8_t *out_en, uint8_t *out_bonded, uint8_t *out_calls, int *out_err);
-  int berr = 0, aerr = 0; uint8_t bflags = 0, en = 0, bonded = 0, calls = 0;
+  int berr = 0, aerr = 0;
+  uint8_t bflags = 0, en = 0, bonded = 0, calls = 0, nconn = 0, slvl = 0, serr = 0;
+  uint16_t dreason = 0;
   velvet_left_ble_diag(&berr, &bflags);
+  velvet_left_ble_link_diag(&nconn, &dreason, &slvl, &serr);
   velvet_left_adv_diag(&en, &bonded, &calls, &aerr);
   char line1[36], line2[36];
-  snprintf(line1, sizeof(line1), "BLE I%u H%u E%d", bflags & 1u, (bflags >> 1) & 1u, berr);
-  snprintf(line2, sizeof(line2), "EN%u B%u C%u A%d", en, bonded, calls % 10u, aerr);
-  text(packed, 16, 44, line1, 1);
-  text(packed, 16, 55, line2, 1);
+  snprintf(line1, sizeof(line1), "I%u H%u E%d A%d B%u", bflags & 1u, (bflags >> 1) & 1u, berr, aerr, bonded);
+  snprintf(line2, sizeof(line2), "N%u R%02x S%u/%u", nconn, (unsigned)dreason, slvl, serr);
+  text(packed, 6, 44, line1, 1);
+  text(packed, 6, 55, line2, 1);
 #else
   text(packed,44,48,view.keyboard.connected?"WAIT SYNC":"WAIT LINK",1);
 #endif

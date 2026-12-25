@@ -18,6 +18,7 @@ extern int velvet_left_reboot_to(unsigned mode);
 extern int velvet_left_select_identity(uint8_t identity);
 
 static atomic_t connected, host_seen, host_last_ms, nano_seen, id_ready, last_err;
+static atomic_t conn_cnt, disc_reason, sec_lvl, sec_err;
 static uint32_t disc_ms;
 
 void velvet_left_ble_diag(int *out_err, uint8_t *out_flags);
@@ -28,18 +29,41 @@ void velvet_left_ble_diag(int *out_err, uint8_t *out_flags) {
                  (atomic_get(&nano_seen) ? 4u : 0u);
 }
 
+void velvet_left_ble_link_diag(uint8_t *out_conn, uint16_t *out_reason,
+                               uint8_t *out_sec_lvl, uint8_t *out_sec_err);
+void velvet_left_ble_link_diag(uint8_t *out_conn, uint16_t *out_reason,
+                               uint8_t *out_sec_lvl, uint8_t *out_sec_err) {
+    *out_conn = (uint8_t)atomic_get(&conn_cnt);
+    *out_reason = (uint16_t)atomic_get(&disc_reason);
+    *out_sec_lvl = (uint8_t)atomic_get(&sec_lvl);
+    *out_sec_err = (uint8_t)atomic_get(&sec_err);
+}
+
 static void on_connected(struct bt_conn *conn, uint8_t err) {
     ARG_UNUSED(conn);
-    if (!err) atomic_set(&connected, 1);
+    if (!err) {
+        atomic_set(&connected, 1);
+        atomic_inc(&conn_cnt);
+    } else {
+        atomic_set(&disc_reason, (atomic_val_t)(0x100u | err));
+    }
 }
 static void on_disconnected(struct bt_conn *conn, uint8_t reason) {
-    ARG_UNUSED(conn); ARG_UNUSED(reason);
+    ARG_UNUSED(conn);
     atomic_set(&connected, 0);
+    atomic_set(&disc_reason, (atomic_val_t)reason);
     disc_ms = k_uptime_get_32();
+}
+static void on_security_changed(struct bt_conn *conn, bt_security_t level,
+                                enum bt_security_err err) {
+    ARG_UNUSED(conn);
+    atomic_set(&sec_lvl, (atomic_val_t)level);
+    atomic_set(&sec_err, (atomic_val_t)err);
 }
 BT_CONN_CB_DEFINE(velvet_left_ble_conn_cb) = {
     .connected = on_connected,
     .disconnected = on_disconnected,
+    .security_changed = on_security_changed,
 };
 
 static bool find_beacon_or_nano(struct bt_data *data, void *user) {
