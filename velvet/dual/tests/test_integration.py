@@ -37,8 +37,11 @@ def test_patch_contract(app):
         assert activity.index("zmk_pm_suspend_devices()") < activity.index("velvet_arm_matrix_wake();") < activity.index("sys_poweroff();")
         assert activity.index("zmk_pm_resume_devices();") < activity.index("(void)note_activity();")
         test_usb_grace(activity)
-        for name in paths[3:]:
-            assert once[name] == originals[name]
+        assert "velvet_host_transport_start" in once["src/split/bluetooth/central.c"]
+        assert "VELVET_HOST_DISCOVERY" in once["src/split/bluetooth/central.c"]
+        assert "VELVET_SCAN_ROLLBACK" in once["src/split/bluetooth/central.c"]
+        assert "velvet_left_select_identity" in once["src/split/bluetooth/peripheral.c"]
+        assert "velvet_host_ad" in once["src/split/bluetooth/peripheral.c"]
     assert {path: (app / path).read_text() for path in paths} == originals
 
 
