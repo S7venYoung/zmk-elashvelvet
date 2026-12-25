@@ -25,7 +25,7 @@ def collect(mode, build, output, variant=None):
         "# CONFIG_ZMK_WATCHDOG is not set",
     ]
     if idle_only:
-        required += ["# CONFIG_ZMK_SLEEP is not set", "CONFIG_ZMK_IDLE_TIMEOUT=15000"]
+        required += ["# CONFIG_ZMK_SLEEP is not set", "CONFIG_ZMK_IDLE_TIMEOUT=7200000"]
     else:
         required += ["CONFIG_ZMK_SLEEP=y", "CONFIG_POWEROFF=y"]
     if mode == "left":
