@@ -122,6 +122,8 @@ void velvet_host_central_diag(uint8_t out[16]) {
     out[7] = (uint8_t)peripherals[0].state;
     out[8] = peripherals[0].conn ? 1u : 0u;
     out[9] = peripherals[0].subscribe_params.value_handle != 0 ? 1u : 0u;
+    extern void velvet_auto_left_diag(uint8_t out[6]);
+    velvet_auto_left_diag(out + 10);
 }
 #endif
 

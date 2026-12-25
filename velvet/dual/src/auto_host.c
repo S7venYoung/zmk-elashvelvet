@@ -28,7 +28,16 @@ static atomic_t scanning, heard, last_key, held_lo, held_hi;
 static atomic_t diag_scans, diag_reports, diag_mfg_ab, diag_heard, diag_err;
 static atomic_t diag_last_byte3, diag_last_len;
 static atomic_t diag_flags;
+static atomic_t diag_left_uuid, diag_left_type, diag_left_rssi;
 static K_SEM_DEFINE(finish, 0, 1);
+
+void velvet_auto_left_diag(uint8_t out[6]);
+void velvet_auto_left_diag(uint8_t out[6]) {
+    uint32_t cnt = (uint32_t)atomic_get(&diag_left_uuid);
+    memcpy(out, &cnt, 4);
+    out[4] = (uint8_t)atomic_get(&diag_left_type);
+    out[5] = (uint8_t)atomic_get(&diag_left_rssi);
+}
 
 void velvet_auto_diag_read(uint8_t out[24]);
 void velvet_auto_diag_read(uint8_t out[24]) {
@@ -71,7 +80,9 @@ static int on_key(const zmk_event_t *eh) {
 ZMK_LISTENER(velvet_auto, on_key);
 ZMK_SUBSCRIPTION(velvet_auto, zmk_position_state_changed);
 
-static bool find_frame(struct bt_data *data, void *found) {
+struct scan_ctx { bool found_nano; bool found_left; };
+static bool find_frame(struct bt_data *data, void *user) {
+    struct scan_ctx *ctx = user;
     if (data->type == BT_DATA_MANUFACTURER_DATA) {
         if (data->data_len >= 4 && data->data[0] == 0xff &&
             data->data[1] == 0xff && data->data[2] == 0xab) {
@@ -80,19 +91,36 @@ static bool find_frame(struct bt_data *data, void *found) {
             atomic_set(&diag_last_len, data->data_len);
         }
         if (velvet_is_nano_frame(data->data, data->data_len)) {
-            *(bool *)found = true;
+            ctx->found_nano = true;
+        }
+    } else if (data->type == BT_DATA_UUID128_ALL || data->type == BT_DATA_UUID128_SOME) {
+        static const uint8_t left_uuid[] = {
+            0x8a, 0x61, 0x47, 0xb0, 0x24, 0x99, 0x4f, 0x82,
+            0x9a, 0xe1, 0x5b, 0xc7, 0x11, 0x6e, 0x40, 0x02,
+        };
+        if (data->data_len % sizeof(left_uuid) == 0) {
+            for (unsigned i = 0; i < data->data_len; i += sizeof(left_uuid)) {
+                if (!memcmp(data->data + i, left_uuid, sizeof(left_uuid))) {
+                    ctx->found_left = true;
+                    break;
+                }
+            }
         }
     }
-    return !*(bool *)found;
+    return true;
 }
 static void on_report(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
-    ARG_UNUSED(info);
     atomic_inc(&diag_reports);
     /* Parsing consumes the buffer. Leave the original for other listeners. */
     struct net_buf_simple copy = *data;
-    bool found = false;
-    bt_data_parse(&copy, find_frame, &found);
-    if (!found) return;
+    struct scan_ctx ctx = {0};
+    bt_data_parse(&copy, find_frame, &ctx);
+    if (ctx.found_left) {
+        atomic_inc(&diag_left_uuid);
+        atomic_set(&diag_left_type, info ? info->adv_type : 0xff);
+        atomic_set(&diag_left_rssi, info ? (atomic_val_t)(int8_t)info->rssi : 0);
+    }
+    if (!ctx.found_nano) return;
     atomic_inc(&diag_heard);
     atomic_set(&heard, 1);
     end_listening();
