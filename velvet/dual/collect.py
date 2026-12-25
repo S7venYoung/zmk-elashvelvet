@@ -34,8 +34,9 @@ def collect(mode, build, output, variant=None):
                      "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
         start, limit = 0x27000, 0x8b000
     elif mode == "left_ble":
+        assert "CONFIG_ZMK_SPLIT_ESB=y" not in cfg
         required += ["CONFIG_HWINFO=y", "CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
-                     "CONFIG_ZMK_SPLIT_BLE=y", "# CONFIG_ZMK_SPLIT_ESB is not set",
+                     "CONFIG_ZMK_SPLIT_BLE=y",
                      "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
         start, limit = 0x8b000, 0xe7000
     else:
@@ -45,10 +46,10 @@ def collect(mode, build, output, variant=None):
                      "CONFIG_LV_DRAW_SW_SUPPORT_L8=y", "CONFIG_LV_DRAW_SW_SUPPORT_I1=y"]
         start, limit = (LAYOUT[f"SLOT_{'B' if slot else 'A'}_{k}"] for k in ("START", "LIMIT"))
         if slot:
+            assert "CONFIG_ZMK_SPLIT_ESB=y" not in cfg
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
                          "CONFIG_ZMK_SPLIT_BLE=y",
                          "CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=1",
-                         "# CONFIG_ZMK_SPLIT_ESB is not set",
                          "CONFIG_BT_MAX_PAIRED=6", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2",
                          "CONFIG_BT_OBSERVER=y"]
             for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
