@@ -163,7 +163,18 @@ static bool encode_info(pb_ostream_t *s, const pb_field_t *f, void *const *arg) 
 }
 static bool mode_rpc(const zmk_custom_CallRequest *req, pb_callback_t *res) {
     if (req->payload.size != 2 || req->payload.bytes[0] != 8 ||
-        req->payload.bytes[1] < 1 || req->payload.bytes[1] > 4) return false;
+        req->payload.bytes[1] < 1 || req->payload.bytes[1] > 5) return false;
+    if (req->payload.bytes[1] == 5) {
+#if CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+        extern int velvet_host_clear_split_bond(void);
+        int rc = velvet_host_clear_split_bond();
+        sys_put_le32((uint32_t)rc, response);
+        response_size = 4;
+        res->funcs.encode = encode_info; res->arg = NULL; return true;
+#else
+        return false;
+#endif
+    }
     if (req->payload.bytes[1] == 4) {
 #if CONFIG_VELVET_DUAL_SLOT == 1
         extern void velvet_auto_diag_read(uint8_t out[24]);

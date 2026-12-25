@@ -201,6 +201,14 @@ static void refresh(lv_timer_t *timer){
   } else snprintf(line,sizeof(line),"S%u T%u A%u F%u E%d",(unsigned)(v[1]%1000),
            (unsigned)(v[2]%1000),(unsigned)(v[3]%1000),(unsigned)(v[4]%1000),(int)v[5]);
   text(packed,3,55,line,1);
+#elif IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+  extern void velvet_left_ble_diag(int *out_err, uint8_t *out_flags);
+  int berr = 0; uint8_t bflags = 0;
+  velvet_left_ble_diag(&berr, &bflags);
+  char line[36];
+  snprintf(line, sizeof(line), "BLE I%u H%u E%d", bflags & 1u, (bflags >> 1) & 1u, berr);
+  text(packed, 20, 44, view.keyboard.connected ? "WAIT SYNC" : "WAIT LINK", 1);
+  text(packed, 20, 55, line, 1);
 #else
   text(packed,44,48,view.keyboard.connected?"WAIT SYNC":"WAIT LINK",1);
 #endif

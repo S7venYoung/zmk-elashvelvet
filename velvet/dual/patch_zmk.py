@@ -92,6 +92,12 @@ void velvet_host_link_status(uint8_t *out) {
     out[2] = peripherals[0].state;
     out[3] = peripherals[0].subscribe_params.value_handle != 0;
 }
+int velvet_host_clear_split_bond(void);
+int velvet_host_clear_split_bond(void) {
+    int err = bt_unpair(BT_ID_DEFAULT, &peripherals[0].addr);
+    peripherals[0].state = 0;
+    return err;
+}
 #endif
 
 """ + c_anchor, "int velvet_host_transport_start(void)")

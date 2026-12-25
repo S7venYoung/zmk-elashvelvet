@@ -17,8 +17,16 @@ LOG_MODULE_REGISTER(velvet_left_ble, CONFIG_ZMK_LOG_LEVEL);
 extern int velvet_left_reboot_to(unsigned mode);
 extern int velvet_left_select_identity(uint8_t identity);
 
-static atomic_t connected, host_seen, host_last_ms, nano_seen, id_ready;
+static atomic_t connected, host_seen, host_last_ms, nano_seen, id_ready, last_err;
 static uint32_t disc_ms;
+
+void velvet_left_ble_diag(int *out_err, uint8_t *out_flags);
+void velvet_left_ble_diag(int *out_err, uint8_t *out_flags) {
+    *out_err = (int)atomic_get(&last_err);
+    *out_flags = (atomic_get(&id_ready) ? 1u : 0u) |
+                 (atomic_get(&host_seen) ? 2u : 0u) |
+                 (atomic_get(&nano_seen) ? 4u : 0u);
+}
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
     ARG_UNUSED(conn);
@@ -74,15 +82,18 @@ static bool ensure_identity(void) {
     if (count < 2) {
         int id = bt_id_create(NULL, NULL);
         if (id < 0) {
+            atomic_set(&last_err, id);
             LOG_WRN("Left BLE identity create failed (%d)", id);
             return false;
         }
     }
     int err = velvet_left_select_identity(1);
     if (err) {
+        atomic_set(&last_err, err);
         LOG_WRN("Left BLE identity select failed (%d)", err);
         return false;
     }
+    atomic_set(&last_err, 0);
     atomic_set(&id_ready, 1);
     return true;
 }
