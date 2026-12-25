@@ -12,6 +12,7 @@ LOG_MODULE_REGISTER(velvet_link, CONFIG_ZMK_LOG_LEVEL);
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
 #include <zmk/ble.h>
 #include <zephyr/sys/atomic.h>
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
 static atomic_t esb_allowed;
 bool velvet_host_esb_allowed(void);
 bool velvet_host_esb_allowed(void) { return atomic_get(&esb_allowed) != 0; }
@@ -70,6 +71,37 @@ static void beacon_tick(struct k_work *work) {
     if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
     k_work_reschedule(&beacon_work, K_MSEC(err ? 1000 : 250));
 }
+#else
+/* Pure BLE Split host: advertise a nonconnectable beacon for the left half
+ * while starting the native ZMK BLE split central transport. */
+static struct bt_le_ext_adv *beacon;
+static bool beacon_running;
+extern int velvet_host_transport_start(void);
+static const struct bt_data beacon_data[] = {
+    BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_HOST_BEACON_UUID),
+};
+static void beacon_tick(struct k_work *work);
+K_WORK_DELAYABLE_DEFINE(beacon_work, beacon_tick);
+static void beacon_tick(struct k_work *work) {
+    ARG_UNUSED(work);
+    int scan_err = velvet_host_transport_start();
+    int err = 0;
+    if (!beacon) {
+        const struct bt_le_adv_param param = {
+            .id = BT_ID_DEFAULT, .options = BT_LE_ADV_OPT_USE_IDENTITY,
+            .interval_min = 160, .interval_max = 240,
+        };
+        err = bt_le_ext_adv_create(&param, NULL, &beacon);
+    }
+    if (!err && !beacon_running) {
+        err = bt_le_ext_adv_set_data(beacon, beacon_data, ARRAY_SIZE(beacon_data), NULL, 0);
+        if (!err) err = bt_le_ext_adv_start(beacon, BT_LE_EXT_ADV_START_DEFAULT);
+        if (!err || err == -EALREADY) beacon_running = true;
+    }
+    if (err && err != -EALREADY) LOG_WRN("Host beacon retry (%d)", err);
+    if (!beacon_running || scan_err) k_work_reschedule(&beacon_work, K_SECONDS(1));
+}
+#endif
 __attribute__((used, noinline))
 void velvet_link_start(void) {
     /* settings_load() restores the old GAP name even after a UF2 update. */
@@ -78,12 +110,16 @@ void velvet_link_start(void) {
         int err = zmk_ble_set_device_name(name);
         if (err) LOG_WRN("Host BLE name update failed (%d)", err);
     }
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
 #if IS_ENABLED(CONFIG_VELVET_HOST_TRACE)
     k_work_schedule(&beacon_work, K_SECONDS(30));
     k_work_schedule(&start_esb_work, K_SECONDS(50));
 #else
     k_work_schedule(&beacon_work, K_NO_WAIT);
     k_work_schedule(&start_esb_work, K_MSEC(150));
+#endif
+#else
+    k_work_schedule(&beacon_work, K_NO_WAIT);
 #endif
 }
 #else
@@ -304,6 +340,12 @@ static void select_host(struct k_work *work) {
             k_work_reschedule(&select_work, K_MSEC(50));
             return;
         }
+        /* Hybrid dual-mode: switch to the pure BLE Split left image (Slot B)
+         * when Velvet Pro's beacon is heard instead of retargeting ESB. */
+        if (changing && !target) {
+            extern int velvet_left_reboot_to(unsigned mode);
+            if (!velvet_left_reboot_to(1)) return;
+        }
         /* Both keepalive and routing run on the system workqueue. Block
          * the old TX path before publishing the new address to MPSL. */
         uint8_t next = changing ? !target : target;
@@ -338,6 +380,10 @@ static void select_host(struct k_work *work) {
             return;
         }
         target = step == ROUTE_START_HOST;
+        if (target) {
+            extern int velvet_left_reboot_to(unsigned mode);
+            if (!velvet_left_reboot_to(1)) return;
+        }
         request_scan(target ? SCAN_OFF : SCAN_NORMAL);
         atomic_set(&ready, 1);
     }

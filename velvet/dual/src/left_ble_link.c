@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: MIT
+ * Pure BLE Split left-half image (Slot B): connects to standalone Velvet Pro
+ * with zero ESB / MPSL timeslot swapping. Watches for the Nano broadcast or
+ * sustained host loss to return to the ESB image (Slot A).
+ */
+#include <string.h>
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/atomic.h>
+#include "../auto.h"
+#include "../link.h"
+
+LOG_MODULE_REGISTER(velvet_left_ble, CONFIG_ZMK_LOG_LEVEL);
+
+extern int velvet_left_reboot_to(unsigned mode);
+extern uint8_t velvet_left_identity(void);
+
+static atomic_t connected, host_seen, host_last_ms, nano_seen;
+static uint32_t boot_ms, disc_ms;
+
+static void on_connected(struct bt_conn *conn, uint8_t err) {
+    ARG_UNUSED(conn);
+    if (!err) atomic_set(&connected, 1);
+}
+static void on_disconnected(struct bt_conn *conn, uint8_t reason) {
+    ARG_UNUSED(conn); ARG_UNUSED(reason);
+    atomic_set(&connected, 0);
+    disc_ms = k_uptime_get_32();
+}
+BT_CONN_CB_DEFINE(velvet_left_ble_conn_cb) = {
+    .connected = on_connected,
+    .disconnected = on_disconnected,
+};
+
+static bool find_beacon_or_nano(struct bt_data *data, void *user) {
+    uint8_t *flags = user;
+    if (data->type == BT_DATA_MANUFACTURER_DATA &&
+        velvet_is_nano_frame(data->data, data->data_len)) {
+        *flags |= 1;
+    }
+    const uint8_t uuid[] = {VELVET_HOST_BEACON_UUID};
+    if ((data->type == BT_DATA_UUID128_ALL || data->type == BT_DATA_UUID128_SOME) &&
+        data->data_len % sizeof(uuid) == 0) {
+        for (unsigned i = 0; i < data->data_len; i += sizeof(uuid)) {
+            if (!memcmp(data->data + i, uuid, sizeof(uuid))) {
+                *flags |= 2;
+                break;
+            }
+        }
+    }
+    return true;
+}
+
+static void on_report(const struct bt_le_scan_recv_info *info, struct net_buf_simple *data) {
+    ARG_UNUSED(info);
+    struct net_buf_simple copy = *data;
+    uint8_t flags = 0;
+    bt_data_parse(&copy, find_beacon_or_nano, &flags);
+    if (flags & 1) atomic_set(&nano_seen, 1);
+    if (flags & 2) {
+        atomic_set(&host_seen, 1);
+        atomic_set(&host_last_ms, (atomic_val_t)k_uptime_get_32());
+    }
+}
+static struct bt_le_scan_cb scan_cb = {.recv = on_report};
+
+/* Always advertise on identity 1 (VELVET_HOST_DISCOVERY UUID) in BLE slot. */
+__attribute__((used, noinline))
+void velvet_link_start(void) {
+    boot_ms = k_uptime_get_32();
+    disc_ms = boot_ms;
+    bt_le_scan_cb_register(&scan_cb);
+    extern int velvet_left_select_identity(uint8_t identity);
+    (void)velvet_left_select_identity(1);
+}
+
+static void watch_thread(void *a, void *b, void *c) {
+    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+    k_sleep(K_SECONDS(8));
+    for (;;) {
+        if (!atomic_get(&connected)) {
+            const struct bt_le_scan_param param = {
+                .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 48,
+            };
+            atomic_set(&nano_seen, 0);
+            if (!bt_le_scan_start(&param, NULL)) {
+                k_sleep(K_MSEC(1500));
+                (void)bt_le_scan_stop();
+            }
+            uint32_t now = k_uptime_get_32();
+            bool host_alive = atomic_get(&host_seen) &&
+                              (uint32_t)(now - (uint32_t)atomic_get(&host_last_ms)) < 6000u;
+            /* Return to ESB if Nano is heard, or if standalone host is gone. */
+            if (atomic_get(&nano_seen) || (!host_alive && (uint32_t)(now - disc_ms) > 10000u)) {
+                (void)velvet_left_reboot_to(0);
+            }
+        }
+        k_sleep(K_SECONDS(3));
+    }
+}
+K_THREAD_DEFINE(velvet_left_ble_watch_tid, 2048, watch_thread, NULL, NULL, NULL,
+                K_LOWEST_APPLICATION_THREAD_PRIO, 0, 0);

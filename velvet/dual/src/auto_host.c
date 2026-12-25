@@ -18,7 +18,11 @@ LOG_MODULE_REGISTER(velvet_auto, CONFIG_ZMK_LOG_LEVEL);
 #define LISTEN_MS 2000
 #define REST_MS 3000
 
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
 extern void velvet_wake_radio(void);
+#else
+static inline void velvet_wake_radio(void) {}
+#endif
 extern bool ks_unsaved(void);
 static atomic_t scanning, heard, last_key, held_lo, held_hi;
 static atomic_t diag_scans, diag_reports, diag_mfg_ab, diag_heard, diag_err;

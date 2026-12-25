@@ -20,21 +20,29 @@ BASE_ARGS = {
         "-DCONFIG_VELVET_DASHBOARD_DISPLAY=y "
         "-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256"
     ),
+    "left_ble": (
+        "-DCONFIG_ZMK_DISPLAY_STATUS_SCREEN_BUILT_IN=n "
+        "-DCONFIG_ZMK_DISPLAY_STATUS_SCREEN_CUSTOM=y "
+        "-DCONFIG_NICE_VIEW_WIDGET_STATUS=n "
+        "-DCONFIG_VELVET_DASHBOARD_DISPLAY=y "
+        "-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256"
+    ),
     "host": "-DDTS_EXTRA_CPPFLAGS=-DVELVET_HOST_ONLY=1",
 }
 
 
 def prepare(mode):
-    if mode not in ("left", "dongle", "host"):
+    if mode not in ("left", "left_ble", "dongle", "host"):
         raise ValueError(mode)
     extra = ROOT / "velvet/dual"
     shield = {
         "left": "velvet_left nice_view_custom velvet_split_peripheral",
+        "left_ble": "velvet_left nice_view_custom velvet_split_peripheral",
         "dongle": "velvet_right nice_view_custom velvet_split_peripheral",
         "host": "velvet_right nice_view_custom",
     }[mode]
     conf = [extra / f"{mode}.conf"]
-    if mode != "left":
+    if mode not in ("left", "left_ble"):
         conf.insert(0, extra / "display.conf")
     args = BASE_ARGS[mode]
     snippet = ""
@@ -43,10 +51,15 @@ def prepare(mode):
         snippet = "studio-rpc-usb-uart"
         conf.insert(0, extra / "dya.conf")
     args += " -DEXTRA_CONF_FILE=" + ";".join(str(p) for p in conf)
-    if mode != "left":
+    if mode == "left":
+        args += f' -DEXTRA_DTC_OVERLAY_FILE={extra / "left_esb.overlay"}'
+    elif mode == "left_ble":
+        args += f' -DEXTRA_DTC_OVERLAY_FILE={extra / "left_ble.overlay"}'
+    else:
         args += f' -DEXTRA_DTC_OVERLAY_FILE={extra / (mode + ".overlay")}'
     artifact = {
         "left": "velvet_left_dongle",
+        "left_ble": "velvet_left_ble_internal",
         "dongle": "velvet_right_dongle",
         "host": "velvet_right_host_internal",
     }[mode]

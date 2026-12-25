@@ -52,4 +52,24 @@ def package(selector,a_path,b_path,out):
     emit(out,start,data)
     read_uf2(out,start,LAYOUT['SLOT_B_LIMIT'])
     Path(out).with_suffix('.json').write_text(json.dumps({'images':descriptors,'default':'dongle','hardware_tested':False,'settings_included':False,'bootloader_included':False},indent=2))
-if __name__=='__main__':package(*sys.argv[1:])
+def package_left(selector,a_path,b_path,out):
+    a_start,a_limit,b_start,b_limit=0x27000,0x8b000,0x8b000,0xe7000
+    a=read_uf2(a_path,a_start,a_limit)
+    b=read_uf2(b_path,b_start,b_limit)
+    boot=Path(selector).read_bytes();start=LAYOUT['SELECTOR_START'];meta=LAYOUT['SELECTOR_META']
+    if not 8<=len(boot)<=meta-start:raise ValueError('Selector overlaps descriptor table')
+    vector(boot,start)
+    data=bytearray([255])*(b_start-start+len(b));data[:len(boot)]=boot
+    descriptors=[]
+    table=struct.pack('<4I',LAYOUT['META_MAGIC'],1,2,0)
+    for mode,image,base in [(0,a,a_start),(1,b,b_start)]:
+        data[base-start:base-start+len(image)]=image
+        crc=zlib.crc32(image);table+=struct.pack('<4I',mode,base,len(image),crc)
+        descriptors.append({'mode':mode,'start':hex(base),'size':len(image),'crc32':hex(crc)})
+    data[meta-start:meta-start+len(table)]=table
+    emit(out,start,data)
+    read_uf2(out,start,b_limit)
+    Path(out).with_suffix('.json').write_text(json.dumps({'images':descriptors,'default':'esb','hardware_tested':False,'settings_included':False,'bootloader_included':False},indent=2))
+if __name__=='__main__':
+    if sys.argv[1]=='--left':package_left(*sys.argv[2:])
+    else:package(*sys.argv[1:])

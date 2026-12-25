@@ -101,7 +101,7 @@ def test_build_arguments():
         prepare.ROOT = Path(temporary)
         directory = prepare.ROOT / "velvet/dual"
         directory.mkdir(parents=True)
-        for mode in ("left", "dongle", "host"):
+        for mode in ("left", "left_ble", "dongle", "host"):
             generated = prepare.prepare(mode).read_text()
             args = next(line.split(": ", 1)[1].strip("'") for line in generated.splitlines()
                         if "cmake-args: " in line)
@@ -112,13 +112,14 @@ def test_build_arguments():
             assert len(selected) == 1
             paths = selected[0].split(";")
             assert paths[-1] == str(directory / (mode + ".conf"))
-            assert len(paths) == {"left": 1, "dongle": 2, "host": 3}[mode]
-            if mode != "left":
+            assert len(paths) == {"left": 1, "left_ble": 1, "dongle": 2, "host": 3}[mode]
+            if mode not in ("left", "left_ble"):
                 assert str(directory / "display.conf") in paths
             assert all('"' not in path and "'" not in path for path in paths)
             overlay = [token.split("=", 1)[1] for token in tokens
                        if token.startswith("-DEXTRA_DTC_OVERLAY_FILE=")]
-            assert overlay == ([] if mode == "left" else [str(directory / (mode + ".overlay"))])
+            expected_overlay = "left_esb.overlay" if mode == "left" else mode + ".overlay"
+            assert overlay == [str(directory / expected_overlay)]
 
 
 def test_overlay_preprocessing():

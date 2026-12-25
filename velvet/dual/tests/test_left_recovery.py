@@ -43,6 +43,7 @@ static void velvet_rebuild_session(void){repairs++;}
 static void velvet_hop_reset(void){}
 static void velvet_kick_grant(void){}
 static int esb_link_set_enabled(bool on){assert(on);return 0;}
+static int velvet_left_reboot_to(unsigned mode){(void)mode;return -1;}
 """
 main = r"""
 int main(void){

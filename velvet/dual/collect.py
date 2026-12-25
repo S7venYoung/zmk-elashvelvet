@@ -10,7 +10,8 @@ def collect(mode, build, output, variant=None):
     idle_only = variant == "--idle-only"
     if variant is not None and not idle_only:
         raise ValueError(f"Unknown variant: {variant}")
-    artifact = {"left": "velvet_left_dongle", "dongle": "velvet_right_dongle",
+    artifact = {"left": "velvet_left_dongle", "left_ble": "velvet_left_ble_internal",
+                "dongle": "velvet_right_dongle",
                 "host": "velvet_right_host_internal"}[mode]
     src = Path(build) / artifact / "zephyr"
     cfg = (src / ".config").read_text().splitlines()
@@ -31,7 +32,12 @@ def collect(mode, build, output, variant=None):
     if mode == "left":
         required += ["CONFIG_HWINFO=y", "CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
                      "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
-        start, limit = 0x26000, LAYOUT["SLOT_A_NVS"]
+        start, limit = 0x27000, 0x8b000
+    elif mode == "left_ble":
+        required += ["CONFIG_HWINFO=y", "CONFIG_VELVET_DUAL_LEFT=y", "CONFIG_BT_ID_MAX=2",
+                     "CONFIG_ZMK_SPLIT_BLE=y", "# CONFIG_ZMK_SPLIT_ESB is not set",
+                     "# CONFIG_ZMK_SPLIT_ROLE_CENTRAL is not set"]
+        start, limit = 0x8b000, 0xe7000
     else:
         slot = int(mode == "host")
         required += ["CONFIG_VELVET_DUAL_RIGHT=y", f"CONFIG_VELVET_DUAL_SLOT={slot}",
@@ -40,8 +46,10 @@ def collect(mode, build, output, variant=None):
         start, limit = (LAYOUT[f"SLOT_{'B' if slot else 'A'}_{k}"] for k in ("START", "LIMIT"))
         if slot:
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
-                         "CONFIG_ZMK_SPLIT_ESB=y",
-                         "CONFIG_BT_MAX_PAIRED=5", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2",
+                         "CONFIG_ZMK_SPLIT_BLE=y",
+                         "CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=1",
+                         "# CONFIG_ZMK_SPLIT_ESB is not set",
+                         "CONFIG_BT_MAX_PAIRED=6", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2",
                          "CONFIG_BT_OBSERVER=y"]
             for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
                             "RUNTIME_TAPDANCE_STUDIO_RPC", "RUNTIME_MACRO_STUDIO_RPC",
@@ -65,7 +73,7 @@ def collect(mode, build, output, variant=None):
             assert len(positions) == layout.count("&key_physical_attrs") == 61
             assert "pad_fn {" not in dts
     symbols = (src / "zmk.map").read_text()
-    required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode == "left" else ["velvet_dual_matrix_event", "velvet_recovery_record"]
+    required_symbols = ["velvet_left_identity", "velvet_link_start"] if mode in ("left", "left_ble") else ["velvet_dual_matrix_event", "velvet_recovery_record"]
     if mode == "host":
         required_symbols += ["velvet_dashboard_receive_local", "velvet_link_start",
                              "velvet_auto_run"]
@@ -73,6 +81,8 @@ def collect(mode, build, output, variant=None):
         required_symbols.append("ks_page_store")
     if mode == "left":
         required_symbols += ["velvet_esb_restart", "velvet_boot_diag", "velvet_hop_reset"]
+    if mode == "left_ble":
+        required_symbols += ["velvet_left_reboot_to", "velvet_left_select_identity"]
     if idle_only:
         assert "velvet_arm_matrix_wake" not in symbols
         if mode == "left":

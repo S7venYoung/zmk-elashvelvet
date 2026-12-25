@@ -1,13 +1,25 @@
 /* SPDX-License-Identifier: MIT */
 #include "policy.h"
+#ifdef VELVET_LEFT_DUAL
+#include "left_layout.h"
+#define SEL_SLOT_A_START VELVET_LEFT_SLOT_A_START
+#define SEL_SLOT_A_LIMIT VELVET_LEFT_SLOT_A_LIMIT
+#define SEL_SLOT_B_START VELVET_LEFT_SLOT_B_START
+#define SEL_SLOT_B_LIMIT VELVET_LEFT_SLOT_B_LIMIT
+#else
+#define SEL_SLOT_A_START VELVET_SLOT_A_START
+#define SEL_SLOT_A_LIMIT VELVET_SLOT_A_LIMIT
+#define SEL_SLOT_B_START VELVET_SLOT_B_START
+#define SEL_SLOT_B_LIMIT VELVET_SLOT_B_LIMIT
+#endif
 extern uint32_t selector_stack;
 void select_image(void);
 __attribute__((naked, noreturn)) void selector_reset(void) { __asm volatile("cpsid i\nb select_image"); }
 __attribute__((used, section(".vectors")))
 static const uintptr_t vectors[] = {(uintptr_t)&selector_stack, (uintptr_t)selector_reset};
 static bool usable(const struct velvet_image_descriptor *d, unsigned mode) {
-    uint32_t base = mode ? VELVET_SLOT_B_START : VELVET_SLOT_A_START;
-    uint32_t limit = mode ? VELVET_SLOT_B_LIMIT : VELVET_SLOT_A_LIMIT;
+    uint32_t base = mode ? SEL_SLOT_B_START : SEL_SLOT_A_START;
+    uint32_t limit = mode ? SEL_SLOT_B_LIMIT : SEL_SLOT_A_LIMIT;
     if (d->mode != mode || d->base != base || d->length < 8 || d->length > limit - base) return false;
     const uint32_t *v = (const uint32_t *)base;
     return velvet_vector_valid(v[0], v[1], base, base + d->length) &&
