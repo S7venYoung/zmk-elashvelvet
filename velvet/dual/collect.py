@@ -75,7 +75,8 @@ def collect(mode, build, output, variant=None):
         required_symbols += ["velvet_esb_restart", "velvet_boot_diag", "velvet_hop_reset"]
     if idle_only:
         assert "velvet_arm_matrix_wake" not in symbols
-        required_symbols.append("velvet_ack_window")
+        if mode == "left":
+            required_symbols.append("velvet_ack_window")
     else:
         required_symbols.append("velvet_arm_matrix_wake")
     matrix = (src / "zephyr.dts").read_text().split("kscan0: kscan {", 1)[1].split("};", 1)[0]
