@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: MIT
  * Pure BLE Split left-half image (Slot B): connects to standalone Velvet Pro
- * with zero ESB / MPSL timeslot swapping. Watches for the Nano broadcast or
- * sustained host loss to return to the ESB image (Slot A).
+ * with zero ESB / MPSL timeslot swapping.
  */
+#include <errno.h>
 #include <string.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
@@ -15,10 +15,10 @@
 LOG_MODULE_REGISTER(velvet_left_ble, CONFIG_ZMK_LOG_LEVEL);
 
 extern int velvet_left_reboot_to(unsigned mode);
-extern uint8_t velvet_left_identity(void);
+extern int velvet_left_select_identity(uint8_t identity);
 
-static atomic_t connected, host_seen, host_last_ms, nano_seen;
-static uint32_t boot_ms, disc_ms;
+static atomic_t connected, host_seen, host_last_ms, nano_seen, id_ready;
+static uint32_t disc_ms;
 
 static void on_connected(struct bt_conn *conn, uint8_t err) {
     ARG_UNUSED(conn);
@@ -66,38 +66,65 @@ static void on_report(const struct bt_le_scan_recv_info *info, struct net_buf_si
 }
 static struct bt_le_scan_cb scan_cb = {.recv = on_report};
 
-/* Always advertise on identity 1 (VELVET_HOST_DISCOVERY UUID) in BLE slot. */
+static bool ensure_identity(void) {
+    if (atomic_get(&id_ready)) return true;
+    bt_addr_le_t addrs[2];
+    size_t count = ARRAY_SIZE(addrs);
+    bt_id_get(addrs, &count);
+    if (count < 2) {
+        int id = bt_id_create(NULL, NULL);
+        if (id < 0) {
+            LOG_WRN("Left BLE identity create failed (%d)", id);
+            return false;
+        }
+    }
+    int err = velvet_left_select_identity(1);
+    if (err) {
+        LOG_WRN("Left BLE identity select failed (%d)", err);
+        return false;
+    }
+    atomic_set(&id_ready, 1);
+    return true;
+}
+
+static void setup_work_fn(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(setup_work, setup_work_fn);
+static void setup_work_fn(struct k_work *work) {
+    ARG_UNUSED(work);
+    if (!ensure_identity()) {
+        k_work_reschedule(&setup_work, K_MSEC(500));
+    }
+}
+
 __attribute__((used, noinline))
 void velvet_link_start(void) {
-    boot_ms = k_uptime_get_32();
-    disc_ms = boot_ms;
+    disc_ms = k_uptime_get_32();
     bt_le_scan_cb_register(&scan_cb);
-    extern int velvet_left_select_identity(uint8_t identity);
-    (void)velvet_left_select_identity(1);
+    k_work_schedule(&setup_work, K_NO_WAIT);
 }
 
 static void watch_thread(void *a, void *b, void *c) {
     ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
-    k_sleep(K_SECONDS(8));
+    k_sleep(K_SECONDS(15));
     for (;;) {
-        if (!atomic_get(&connected)) {
+        if (!atomic_get(&connected) && ensure_identity()) {
             const struct bt_le_scan_param param = {
-                .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 48,
+                .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 24,
             };
             atomic_set(&nano_seen, 0);
             if (!bt_le_scan_start(&param, NULL)) {
-                k_sleep(K_MSEC(1500));
+                k_sleep(K_MSEC(1200));
                 (void)bt_le_scan_stop();
             }
             uint32_t now = k_uptime_get_32();
             bool host_alive = atomic_get(&host_seen) &&
-                              (uint32_t)(now - (uint32_t)atomic_get(&host_last_ms)) < 6000u;
-            /* Return to ESB if Nano is heard, or if standalone host is gone. */
-            if (atomic_get(&nano_seen) || (!host_alive && (uint32_t)(now - disc_ms) > 10000u)) {
+                              (uint32_t)(now - (uint32_t)atomic_get(&host_last_ms)) < 10000u;
+            /* Return to ESB if Nano is heard, or if standalone host is gone >25s. */
+            if (atomic_get(&nano_seen) || (!host_alive && (uint32_t)(now - disc_ms) > 25000u)) {
                 (void)velvet_left_reboot_to(0);
             }
         }
-        k_sleep(K_SECONDS(3));
+        k_sleep(K_SECONDS(5));
     }
 }
 K_THREAD_DEFINE(velvet_left_ble_watch_tid, 2048, watch_thread, NULL, NULL, NULL,
