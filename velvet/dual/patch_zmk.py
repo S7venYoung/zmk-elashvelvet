@@ -60,6 +60,8 @@ def patch(app):
             start = source.index("static bool split_central_eir_parse")
             end = source.index("static void split_central_device_found", start)
             parser = source[start:end].replace("ZMK_SPLIT_BT_SERVICE_UUID", "VELVET_DISCOVERY_UUID")
+            if "{" in parser:
+                parser = parser.replace("{", "{\n#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)\n    extern void velvet_central_eir_seen(void);\n    velvet_central_eir_seen();\n#endif", 1)
             source = source[:start] + """
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
 #define VELVET_DISCOVERY_UUID """ + uuid + """
@@ -101,6 +103,28 @@ int velvet_host_clear_split_bond(void) {
     (void)split_central_bt_set_enabled(false);
     int scan_err = split_central_bt_set_enabled(true);
     return err ? err : scan_err;
+}
+#include <zephyr/sys/atomic.h>
+static atomic_t velvet_c_eir_calls;
+void velvet_central_eir_seen(void);
+void velvet_central_eir_seen(void) { atomic_inc(&velvet_c_eir_calls); }
+static void velvet_count_bond(const struct bt_bond_info *info, void *user) {
+    ARG_UNUSED(info);
+    (*(uint8_t *)user)++;
+}
+void velvet_host_central_diag(uint8_t out[16]);
+void velvet_host_central_diag(uint8_t out[16]) {
+    uint32_t eir = (uint32_t)atomic_get(&velvet_c_eir_calls);
+    uint8_t bonds = 0;
+    bt_foreach_bond(BT_ID_DEFAULT, velvet_count_bond, &bonds);
+    memset(out, 0, 16);
+    memcpy(out, &eir, 4);
+    out[4] = bonds;
+    out[5] = is_enabled ? 1u : 0u;
+    out[6] = is_scanning ? 1u : 0u;
+    out[7] = (uint8_t)peripherals[0].state;
+    out[8] = peripherals[0].conn ? 1u : 0u;
+    out[9] = peripherals[0].subscribe_params.value_handle != 0 ? 1u : 0u;
 }
 #endif
 
