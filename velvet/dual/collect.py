@@ -8,8 +8,8 @@ from package import LAYOUT, read_uf2
 
 def collect(mode, build, output, variant=None):
     idle_only = variant == "--idle-only"
-    if variant is not None and (not idle_only or mode != "left"):
-        raise ValueError("Only the left supports --idle-only")
+    if variant is not None and not idle_only:
+        raise ValueError(f"Unknown variant: {variant}")
     artifact = {"left": "velvet_left_dongle", "dongle": "velvet_right_dongle",
                 "host": "velvet_right_host_internal"}[mode]
     src = Path(build) / artifact / "zephyr"
@@ -21,6 +21,7 @@ def collect(mode, build, output, variant=None):
         "CONFIG_HW_STACK_PROTECTION=y", "CONFIG_MPU_STACK_GUARD=y",
         "CONFIG_ZMK_DISPLAY=y", "CONFIG_VELVET_DASHBOARD_DISPLAY=y",
         "CONFIG_ZMK_BACKLIGHT=y", "CONFIG_ZMK_BACKLIGHT_ON_START=y",
+        "CONFIG_ZMK_BACKLIGHT_AUTO_OFF_IDLE=y",
         "# CONFIG_ZMK_WATCHDOG is not set",
     ]
     if idle_only:

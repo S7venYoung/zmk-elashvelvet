@@ -76,9 +76,8 @@ jobs:
         run: python3 esb/tests/test_tick.py dependencies/zmk-feature-split-esb/src/timeslot.c host
       - if: inputs.wake_test
         run: |
+          echo CONFIG_ZMK_SLEEP=y >> velvet/dual/${{ matrix.mode }}.conf
           echo CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 >> velvet/dual/${{ matrix.mode }}.conf
-      - if: matrix.mode == 'left' && !inputs.wake_test
-        run: echo CONFIG_ZMK_SLEEP=n >> velvet/dual/left.conf
       - name: Build selected keyboard image
         run: west zmk-build --build-yaml velvet/dual/build-selected.yaml -d ./build -q
       - run: python3 esb/prepare.py verify ${{ matrix.mode }} build/velvet_*/zephyr/.config
@@ -86,10 +85,8 @@ jobs:
         run: grep -qx CONFIG_VELVET_HOST_TRACE=y build/velvet_right_host_internal/zephyr/.config
       - if: inputs.wake_test
         run: grep -qx CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=90000 build/*/zephyr/.config
-      - if: matrix.mode != 'left' && !inputs.wake_test
-        run: grep -qx CONFIG_ZMK_IDLE_SLEEP_TIMEOUT=7200000 build/*/zephyr/.config
       - name: Verify roles, stack guard, addresses and collect evidence
-        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal ${{ matrix.mode == 'left' && !inputs.wake_test && '--idle-only' || '' }}
+        run: python3 velvet/dual/collect.py ${{ matrix.mode }} build internal ${{ !inputs.wake_test && '--idle-only' || '' }}
       - if: inputs.left_idle_only
         run: |
           mkdir -p firmware
