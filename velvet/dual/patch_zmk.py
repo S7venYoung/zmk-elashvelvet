@@ -111,6 +111,9 @@ int velvet_host_clear_split_bond(void) {
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
 #include <zephyr/sys/atomic.h>
 static atomic_t velvet_identity;
+static atomic_t velvet_adv_err;
+static atomic_t velvet_adv_calls;
+static atomic_t velvet_adv_bonded;
 uint8_t velvet_left_identity(void) { return (uint8_t)atomic_get(&velvet_identity); }
 static const struct bt_data velvet_host_ad[] = {
     BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
@@ -126,17 +129,41 @@ static bool is_connected = false;""", "static atomic_t velvet_identity;")
     bt_foreach_bond(identity, each_bond, &central_addr);""", "identity = velvet_left_identity();")
         replace(peripheral, "        return bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);", """
         adv_param.id = identity; /* VELVET_DIRECTED_ID */
-        return bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);""", "VELVET_DIRECTED_ID")
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+        atomic_set(&velvet_adv_bonded, 1);
+        atomic_inc(&velvet_adv_calls);
+        {
+            int velvet_rc = bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);
+            atomic_set(&velvet_adv_err, velvet_rc);
+            return velvet_rc;
+        }
+#else
+        return bt_le_adv_start(&adv_param, NULL, 0, NULL, 0);
+#endif""", "VELVET_DIRECTED_ID")
         replace(peripheral, "        return bt_le_adv_start(BT_LE_ADV_CONN_FAST_2, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);", """
         struct bt_le_adv_param param = *BT_LE_ADV_CONN_FAST_2;
         param.id = identity; /* VELVET_UNBONDED_ID */
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
-        if (identity != BT_ID_DEFAULT)
-            return bt_le_adv_start(&param, velvet_host_ad, ARRAY_SIZE(velvet_host_ad), NULL, 0);
+        atomic_set(&velvet_adv_bonded, 0);
+        atomic_inc(&velvet_adv_calls);
+        {
+            int velvet_rc = (identity != BT_ID_DEFAULT)
+                ? bt_le_adv_start(&param, velvet_host_ad, ARRAY_SIZE(velvet_host_ad), NULL, 0)
+                : bt_le_adv_start(&param, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);
+            atomic_set(&velvet_adv_err, velvet_rc);
+            return velvet_rc;
+        }
 #endif
         return bt_le_adv_start(&param, zmk_ble_ad, ARRAY_SIZE(zmk_ble_ad), NULL, 0);""", "VELVET_UNBONDED_ID")
         replace(peripheral, "K_WORK_DEFINE(advertising_work, advertising_cb);", """K_WORK_DEFINE(advertising_work, advertising_cb);
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+void velvet_left_adv_diag(uint8_t *out_en, uint8_t *out_bonded, uint8_t *out_calls, int *out_err);
+void velvet_left_adv_diag(uint8_t *out_en, uint8_t *out_bonded, uint8_t *out_calls, int *out_err) {
+    *out_en = enabled ? 1u : 0u;
+    *out_bonded = (uint8_t)atomic_get(&velvet_adv_bonded);
+    *out_calls = (uint8_t)atomic_get(&velvet_adv_calls);
+    *out_err = (int)atomic_get(&velvet_adv_err);
+}
 static void velvet_disconnect(struct bt_conn *conn, void *user_data) {
     int *error = user_data;
     struct bt_conn_info info;
