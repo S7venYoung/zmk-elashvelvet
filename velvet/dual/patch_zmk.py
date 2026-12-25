@@ -82,6 +82,21 @@ def patch(app):
 #endif
 """ + msg, "VELVET_SCAN_ROLLBACK")
         c_anchor = "static void notify_transport_status(void) {"
+        replace(central, "    int slot_idx = reserve_peripheral_slot(addr);", """    int slot_idx = reserve_peripheral_slot(addr);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    extern void velvet_central_slot_rc(int rc);
+    velvet_central_slot_rc(slot_idx);
+#endif /* VELVET_SLOT_RC */""", "VELVET_SLOT_RC")
+        replace(central, "    int err = stop_scanning();", """    int err = stop_scanning();
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    extern void velvet_central_stop_rc(int rc);
+    velvet_central_stop_rc(err);
+#endif /* VELVET_STOP_RC */""", "VELVET_STOP_RC")
+        replace(central, "    err = bt_conn_le_create(addr, BT_CONN_LE_CREATE_CONN, param, &slot->conn);", """    err = bt_conn_le_create(addr, BT_CONN_LE_CREATE_CONN, param, &slot->conn);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    extern void velvet_central_create_rc(int rc);
+    velvet_central_create_rc(err);
+#endif /* VELVET_CREATE_RC */""", "VELVET_CREATE_RC")
         replace(central, c_anchor, """
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
 int velvet_host_transport_start(void);
@@ -102,6 +117,9 @@ void velvet_host_link_status(uint8_t *out) {
 int velvet_host_clear_split_bond(void);
 int velvet_host_clear_split_bond(void) {
     int err = bt_unpair(BT_ID_DEFAULT, NULL);
+    if (!peripherals[0].conn) {
+        release_peripheral_slot(0);
+    }
     (void)split_central_bt_set_enabled(false);
     int scan_err = split_central_bt_set_enabled(true);
     return err ? err : scan_err;
@@ -109,10 +127,19 @@ int velvet_host_clear_split_bond(void) {
 #include <zephyr/sys/atomic.h>
 static atomic_t velvet_c_eir_calls;
 static atomic_t velvet_c_uuid_hits;
+static atomic_t velvet_c_slot_rc = ATOMIC_INIT(99);
+static atomic_t velvet_c_stop_rc = ATOMIC_INIT(99);
+static atomic_t velvet_c_create_rc = ATOMIC_INIT(99);
 void velvet_central_eir_seen(void);
 void velvet_central_eir_seen(void) { atomic_inc(&velvet_c_eir_calls); }
 void velvet_central_uuid_hit(void);
 void velvet_central_uuid_hit(void) { atomic_inc(&velvet_c_uuid_hits); }
+void velvet_central_slot_rc(int rc);
+void velvet_central_slot_rc(int rc) { atomic_set(&velvet_c_slot_rc, (atomic_val_t)rc); }
+void velvet_central_stop_rc(int rc);
+void velvet_central_stop_rc(int rc) { atomic_set(&velvet_c_stop_rc, (atomic_val_t)rc); }
+void velvet_central_create_rc(int rc);
+void velvet_central_create_rc(int rc) { atomic_set(&velvet_c_create_rc, (atomic_val_t)rc); }
 static void velvet_count_bond(const struct bt_bond_info *info, void *user) {
     ARG_UNUSED(info);
     (*(uint8_t *)user)++;
@@ -120,6 +147,9 @@ static void velvet_count_bond(const struct bt_bond_info *info, void *user) {
 void velvet_host_central_diag(uint8_t out[16]);
 void velvet_host_central_diag(uint8_t out[16]) {
     uint32_t eir = (uint32_t)atomic_get(&velvet_c_eir_calls);
+    int16_t slot_rc = (int16_t)atomic_get(&velvet_c_slot_rc);
+    int16_t stop_rc = (int16_t)atomic_get(&velvet_c_stop_rc);
+    int16_t create_rc = (int16_t)atomic_get(&velvet_c_create_rc);
     uint8_t bonds = 0;
     bt_foreach_bond(BT_ID_DEFAULT, velvet_count_bond, &bonds);
     memset(out, 0, 16);
@@ -130,8 +160,9 @@ void velvet_host_central_diag(uint8_t out[16]) {
     out[7] = (uint8_t)peripherals[0].state;
     out[8] = peripherals[0].conn ? 1u : 0u;
     out[9] = (uint8_t)atomic_get(&velvet_c_uuid_hits);
-    extern void velvet_auto_left_diag(uint8_t out[6]);
-    velvet_auto_left_diag(out + 10);
+    memcpy(out + 10, &slot_rc, 2);
+    memcpy(out + 12, &stop_rc, 2);
+    memcpy(out + 14, &create_rc, 2);
 }
 #endif
 
