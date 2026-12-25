@@ -87,7 +87,8 @@ def patch(app):
     extern void velvet_central_slot_rc(int rc);
     velvet_central_slot_rc(slot_idx);
 #endif /* VELVET_SLOT_RC */""", "VELVET_SLOT_RC")
-        replace(central, "    int err = stop_scanning();", """    int err = stop_scanning();
+        replace(central, "    // Stop scanning so we can connect to the peripheral device.\n    int err = stop_scanning();", """    // Stop scanning so we can connect to the peripheral device.
+    int err = stop_scanning();
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
     extern void velvet_central_stop_rc(int rc);
     velvet_central_stop_rc(err);
