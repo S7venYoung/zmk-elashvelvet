@@ -38,6 +38,19 @@ static void beacon_tick(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(beacon_work, beacon_tick);
 static void beacon_tick(struct k_work *work) {
     ARG_UNUSED(work);
+    extern void velvet_esb_diagnostics(uint8_t *out);
+    uint8_t status[7] = {0};
+    velvet_esb_diagnostics(status);
+    /* Pause the discovery beacon while the left half is connected so it stops
+     * preempting ESB RX grants ~8 times/sec during typing. */
+    if (status[0] & 1u) {
+        if (beacon && beacon_running) {
+            int stop_err = bt_le_ext_adv_stop(beacon);
+            if (!stop_err || stop_err == -EALREADY) beacon_running = false;
+        }
+        k_work_reschedule(&beacon_work, K_MSEC(500));
+        return;
+    }
     int err = 0;
     if (!beacon) {
         const struct bt_le_adv_param param = {
