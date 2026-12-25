@@ -94,9 +94,13 @@ void velvet_host_link_status(uint8_t *out) {
 }
 int velvet_host_clear_split_bond(void);
 int velvet_host_clear_split_bond(void) {
-    int err = bt_unpair(BT_ID_DEFAULT, &peripherals[0].addr);
-    peripherals[0].state = 0;
-    return err;
+    int err = 0;
+    if (peripherals[0].conn) {
+        err = bt_unpair(BT_ID_DEFAULT, bt_conn_get_dst(peripherals[0].conn));
+    }
+    (void)split_central_bt_set_enabled(false);
+    int scan_err = split_central_bt_set_enabled(true);
+    return err ? err : scan_err;
 }
 #endif
 
