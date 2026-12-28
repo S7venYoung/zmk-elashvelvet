@@ -8,10 +8,18 @@ from patch_nano_scanner_advertising import patch
 # Exercise the actual patched gate with zero BLE peripherals on an ESB receiver.
 sender = patch('''#include <zmk/activity.h>
 #define NAME_ADV_INTERVAL_IDLE     1  // Every cycle when idle (30s interval)
+static struct bt_data zmk_ad_restore[] = {
+};
+static void adv_work_handler(struct k_work *work) {
+            if (err == -EAGAIN || err == -EINVAL) {
+            if (!zmk_adv_was_active) {
+        } else {
+            LOG_WRN("📡 Piggyback update error: %d", err);
     build_manufacturer_payload();
     const bool split_ready = prospector_split_fully_connected();
 ''')
 gate = sender[sender.index('    const bool split_ready ='):]
+assert 'zmk_ad_restore[] = {\n    BT_DATA_BYTES(BT_DATA_SVC_DATA16, VELVET_NANO_MARKER),' in sender
 assert sender.index('k_uptime_get() < 15000 || !zmk_usb_is_hid_ready()') < sender.index('velvet_scanner_payload(')
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
@@ -46,6 +54,10 @@ void fight_telemetry_read(uint8_t wpm[2], uint8_t battery[2], uint8_t *valid) {
     wpm[0]=17; wpm[1]=24; battery[0]=0; battery[1]=75; *valid=7;
 }
 int main(void) {
+    const uint8_t marker[] = {VELVET_NANO_MARKER};
+    /* Appearance + flags + HID/BAS + complete name + service data. */
+    assert(4 + 3 + 6 + 2 + strlen("Velvet46") + 2 + sizeof(marker) <= 31);
+    assert(velvet_is_nano_marker(marker, sizeof(marker)));
     assert(continuous(true) && !continuous(false));
     ble_ready=true; assert(continuous(false));
     uint8_t status[26] = {255,255,0xab,0xcd}, id[4] = {1,2,3,4};

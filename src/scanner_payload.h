@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
+#include "nano_presence.h"
 #include <stddef.h>
 #include <stdint.h>
 

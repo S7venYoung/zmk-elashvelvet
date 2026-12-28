@@ -87,6 +87,14 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
 #elif IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  extern void velvet_esb_diagnostics(uint8_t *out);
  velvet_esb_diagnostics(debug_response+48);
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_STATUS_ADVERTISEMENT)
+ if(detail){
+  extern void velvet_nano_adv_snapshot(uint32_t out[5]);
+  uint32_t adv[5];
+  velvet_nano_adv_snapshot(adv);
+  for(unsigned i=0;i<5;i++) dash_debug_put32(debug_response+56+4*i,adv[i]);
+ }
+#endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
  /* 56..71: grants, successful RX starts, last error, received payloads.
     72..87: IRQ disabled on entry, READY slots, RADIO signals, END slots. */

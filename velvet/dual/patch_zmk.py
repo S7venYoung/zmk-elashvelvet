@@ -119,9 +119,9 @@ int velvet_host_nano_scan(bool open) {
         if (is_scanning || peripherals[0].state != PERIPHERAL_SLOT_STATE_CONNECTED)
             return start_scanning();
         atomic_set(&velvet_nano_window, 1);
-        /* 30 ms every 120 ms, no duplicate filtering. */
+        /* Match the ESB standalone 30 ms continuous window while idle. */
         const struct bt_le_scan_param param = {
-            .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 192, .window = 48,
+            .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 48, .window = 48,
         };
         /* Recheck after claiming the window in case the left just dropped. */
         err = -EINTR;

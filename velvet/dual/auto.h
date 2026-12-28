@@ -2,6 +2,7 @@
  * Automatic choice between Dongle and standalone mode on the right half.
  * Pure decisions only, so they can be tested on a computer. */
 #pragma once
+#include "../../src/nano_presence.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>

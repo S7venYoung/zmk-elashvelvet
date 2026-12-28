@@ -91,8 +91,10 @@ BT_CONN_CB_DEFINE(velvet_left_ble_conn_cb) = {
 
 static bool find_beacon_or_nano(struct bt_data *data, void *user) {
     uint8_t *flags = user;
-    if (data->type == BT_DATA_MANUFACTURER_DATA &&
-        velvet_is_nano_frame(data->data, data->data_len)) {
+    if ((data->type == BT_DATA_MANUFACTURER_DATA &&
+         velvet_is_nano_frame(data->data, data->data_len)) ||
+        (data->type == BT_DATA_SVC_DATA16 &&
+         velvet_is_nano_marker(data->data, data->data_len))) {
         *flags |= 1;
     }
     const uint8_t uuid[] = {VELVET_HOST_BEACON_UUID};

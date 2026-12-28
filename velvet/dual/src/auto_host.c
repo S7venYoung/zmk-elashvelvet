@@ -85,7 +85,10 @@ ZMK_SUBSCRIPTION(velvet_auto, zmk_position_state_changed);
 struct scan_ctx { bool found_nano; bool found_left; };
 static bool find_frame(struct bt_data *data, void *user) {
     struct scan_ctx *ctx = user;
-    if (data->type == BT_DATA_MANUFACTURER_DATA) {
+    if (data->type == BT_DATA_SVC_DATA16 &&
+        velvet_is_nano_marker(data->data, data->data_len)) {
+        ctx->found_nano = true;
+    } else if (data->type == BT_DATA_MANUFACTURER_DATA) {
         if (data->data_len >= 4 && data->data[0] == 0xff &&
             data->data[1] == 0xff && data->data[2] == 0xab) {
             atomic_inc(&diag_mfg_ab);
