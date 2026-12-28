@@ -42,9 +42,12 @@ static inline uint64_t glyph(char c){
  case '~':other[0]=8;other[1]=4;other[2]=8;other[3]=0x10;other[4]=8;break;default:break;}a=other;}
  uint64_t v=0;for(int i=0;i<5;i++)v|=(uint64_t)a[i]<<(i*8);return v;
 }
-static inline void text(uint8_t*p,int x,int y,const char*s,int scale){
+static inline void panel_text_color(uint8_t*p,int x,int y,const char*s,int scale,bool black){
  for(;*s;s++,x+=6*scale){uint64_t g=glyph(*s);for(int col=0;col<5;col++)for(int row=0;row<7;row++)
- if(g&(UINT64_C(1)<<(col*8+row)))box(p,x+col*scale,y+row*scale,scale,scale,false);}
+ if(g&(UINT64_C(1)<<(col*8+row)))box(p,x+col*scale,y+row*scale,scale,scale,black);}
+}
+static inline void text(uint8_t*p,int x,int y,const char*s,int scale){
+ panel_text_color(p,x,y,s,scale,false);
 }
 static inline void bar(uint8_t*p,int x,int y,int w,int h,unsigned percent,bool valid){
  outline(p,x,y,w,h);if(!valid){text(p,x+3,y+2,"--",1);return;}

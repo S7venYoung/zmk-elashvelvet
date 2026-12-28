@@ -4,11 +4,16 @@
 #include <stdint.h>
 #include <string.h>
 #include "cat_art.h"
+#include "../../common/dashboard_data.h"
+#include "../../common/pixels.h"
 
 #define CAT_WIDTH 160
 #define CAT_HEIGHT 68
 #define CAT_FRAME_BYTES (CAT_WIDTH * CAT_HEIGHT / 8)
+enum cat_mode { CAT_SPLIT_ONLY, CAT_NANO, CAT_SOLO };
 struct cat_status {
+    enum cat_mode mode;
+    uint8_t output, profile;
     bool connected, battery_valid, layer_valid;
     uint8_t battery, layer; /* layer is the zero-based ZMK layer index. */
 };
@@ -96,17 +101,25 @@ static inline void cat_render(uint8_t p[CAT_FRAME_BYTES], struct cat_status s) {
         cat_number(number,s.battery,true);
         cat_text(p,s.battery==100?129:131,13,number,s.battery==100?1:2,true);
     } else cat_text(p,133,14,"--",2,true);
-    /* BLE rune; the three dots are one peer-link indicator, not host slots. */
-    for (int y=28;y<42;++y) cat_pixel(p,100,y,true);
-    for (int n=0;n<6;++n) {
-        cat_pixel(p,100+n,28+n,true); cat_pixel(p,105-n,33+n,true);
-        cat_pixel(p,100+n,35+n,true); cat_pixel(p,105-n,40+n,true);
-        cat_pixel(p,96+n,31+n,true); cat_pixel(p,96+n,39-n,true);
+    /* The running image, local link and selected HID output are independent. */
+    const char *mode=s.mode==CAT_NANO?"NANO":s.mode==CAT_SOLO?"SOLO":"BLE";
+    cat_rect(p,96,27,27,13,true);
+    text(p,s.mode==CAT_SPLIT_ONLY?101:98,30,mode,1);
+    char ble[]="BLE1";
+    const char *out="--";
+    if (s.mode==CAT_SPLIT_ONLY) {
+        out=s.connected?"ON":"OFF";
+    } else if (s.connected && dash_output_valid(s.output,s.profile)) {
+        if (s.output==DASH_OUTPUT_USB) out="USB";
+        if (s.output==DASH_OUTPUT_BLE) {
+            ble[3]=(char)('0'+s.profile);
+            out=ble;
+        }
     }
-    cat_label(p,113,28,"BLE",true);
+    panel_text_color(p,141-(int)strlen(out)*3,30,out,1,true);
     for (int n=0;n<3;++n) {
-        cat_rect(p,114+n*12,41,4,4,true);
-        if (!s.connected) cat_rect(p,115+n*12,42,2,2,false);
+        cat_rect(p,103+n*20,42,4,4,true);
+        if (!s.connected) cat_rect(p,104+n*20,43,2,2,false);
     }
     /* Layer label uses a one-based number, so ZMK base layer 0 reads 1. */
     cat_rect(p,96,49,59,13,true); cat_rect(p,128,50,25,11,false);

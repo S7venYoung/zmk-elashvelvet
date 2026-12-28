@@ -6,7 +6,38 @@
 #include "cat_layer.h"
 #include "cat_l8.h"
 
+static void check_route(struct cat_status s, const char *mode, const char *output) {
+    uint8_t frame[CAT_FRAME_BYTES], expected[CAT_FRAME_BYTES]={0};
+    cat_render(frame,s);
+    cat_rect(expected,96,27,27,13,true);
+    text(expected,98,30,mode,1);
+    panel_text_color(expected,141-(int)strlen(output)*3,30,output,1,true);
+    for (int y=27;y<40;y++)
+        assert(!memcmp(frame+y*20+12,expected+y*20+12,7));
+    for (int x=104;x<=144;x+=20)
+        assert(!!(frame[43*20+x/8] & (128u>>(x%8)))==s.connected);
+}
+
+static void test_routes(void) {
+    for (int mode=CAT_NANO;mode<=CAT_SOLO;mode++) {
+        const char *label=mode==CAT_NANO?"NANO":"SOLO";
+        struct cat_status s={.mode=mode,.connected=true,.output=DASH_OUTPUT_USB};
+        check_route(s,label,"USB");
+        s.output=DASH_OUTPUT_BLE;
+        const char *profiles[]={"--","BLE1","BLE2","BLE3","BLE4","BLE5","--"};
+        for (unsigned i=0;i<7;i++) {
+            s.profile=i;
+            check_route(s,label,profiles[i]);
+        }
+        s.connected=false;s.profile=2;
+        check_route(s,label,"--");
+        s.connected=true;s.output=DASH_OUTPUT_NONE;s.profile=0;
+        check_route(s,label,"--");
+    }
+}
+
 int main(int argc,char **argv) {
+    test_routes();
     struct { uint8_t before[16],frame[CAT_FRAME_BYTES],after[16]; } b;
     memset(&b,0xa5,sizeof(b));
     for (int connected=0;connected<2;++connected)
@@ -46,7 +77,8 @@ int main(int argc,char **argv) {
             assert(expanded.before[i]==0xa5 && expanded.after[i]==0xa5);
     }
     if(argc>1) {
-        s=(struct cat_status){.connected=true,.battery_valid=true,.battery=86,
+        s=(struct cat_status){.mode=CAT_NANO,.output=DASH_OUTPUT_BLE,.profile=2,
+                              .connected=true,.battery_valid=true,.battery=86,
                               .layer_valid=true,.layer=0};
         cat_render(b.frame,s);
         FILE *f=fopen(argv[1],"wb");assert(f);

@@ -222,8 +222,15 @@ static void refresh(lv_timer_t *timer){
 #endif
   panel_invert(packed);
  }
- else if(selected==0){struct cat_status c={.connected=view.keyboard.connected,
- .battery_valid=view.keyboard.battery_valid,.battery=b,.layer_valid=view.keyboard.layer_valid,.layer=view.keyboard.layer};cat_render(packed,c);}
+ else if(selected==0){
+  struct cat_status c={
+   .mode=IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)?CAT_NANO:CAT_SOLO,
+   .output=view.keyboard.output,.profile=view.keyboard.profile,
+   .connected=view.keyboard.connected,.battery_valid=view.keyboard.battery_valid,.battery=b,
+   .layer_valid=view.keyboard.layer_valid,.layer=view.keyboard.layer,
+  };
+  cat_render(packed,c);
+ }
  else if(IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT))codex_render(packed,&view);else system_render(packed,&view);
  cat_expand_l8(packed,gray);lv_obj_invalidate(image);atomic_inc(&drawn_count);
 }
