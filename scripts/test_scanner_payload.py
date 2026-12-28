@@ -3,6 +3,16 @@
 from pathlib import Path
 import subprocess
 import tempfile
+from patch_nano_scanner_advertising import patch
+
+# Exercise the actual patched gate with zero BLE peripherals on an ESB receiver.
+sender = patch('''#include <zmk/activity.h>
+#define NAME_ADV_INTERVAL_IDLE     1  // Every cycle when idle (30s interval)
+    build_manufacturer_payload();
+    const bool split_ready = prospector_split_fully_connected();
+''')
+gate = sender[sender.index('    const bool split_ready ='):]
+assert sender.index('k_uptime_get() < 15000 || !zmk_usb_is_hid_ready()') < sender.index('velvet_scanner_payload(')
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
@@ -16,16 +26,28 @@ struct zmk_hid_keyboard_report *zmk_hid_get_keyboard_report(void);
 """)
     (out / "test.c").write_text(r"""
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <zmk/hid.h>
 #include "scanner_payload.h"
+#define IS_ENABLED(x) (x)
+#define CONFIG_ZMK_SPLIT_ESB esb
+static bool ble_ready;
+static bool prospector_split_fully_connected(void) { return ble_ready; }
+static bool continuous(bool esb) {
+    (void)esb;
+""" + gate + r"""
+    return split_ready;
+}
 static struct zmk_hid_keyboard_report report = {{8}};
 struct zmk_hid_keyboard_report *zmk_hid_get_keyboard_report(void) { return &report; }
 void fight_telemetry_read(uint8_t wpm[2], uint8_t battery[2], uint8_t *valid) {
     wpm[0]=17; wpm[1]=24; battery[0]=0; battery[1]=75; *valid=7;
 }
 int main(void) {
+    assert(continuous(true) && !continuous(false));
+    ble_ready=true; assert(continuous(false));
     uint8_t status[26] = {255,255,0xab,0xcd}, id[4] = {1,2,3,4};
     unsigned count=0, last=0, max_gap=0;
     for (unsigned tick=1; tick<=140000; ++tick) {

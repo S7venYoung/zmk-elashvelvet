@@ -40,9 +40,30 @@ def test_patch_contract(app):
         assert "velvet_host_transport_start" in once["src/split/bluetooth/central.c"]
         assert "VELVET_HOST_DISCOVERY" in once["src/split/bluetooth/central.c"]
         assert "VELVET_SCAN_ROLLBACK" in once["src/split/bluetooth/central.c"]
+        test_nano_scan(once["src/split/bluetooth/central.c"])
         assert "velvet_left_select_identity" in once["src/split/bluetooth/peripheral.c"]
         assert "velvet_host_ad" in once["src/split/bluetooth/peripheral.c"]
     assert {path: (app / path).read_text() for path in paths} == originals
+
+
+def test_nano_scan(central):
+    """Compile the actual scan ownership, event and auto-return paths with a fake radio."""
+    def function(signature):
+        start = central.index(signature + " {")
+        return central[start:central.index("\n}", start) + 2] + "\n"
+
+    src = ROOT / "velvet/dual/src"
+    host = (src / "auto_host.c").read_text()
+    code = (function("static int start_scanning(void)") +
+            function("int velvet_host_nano_scan(bool open)") +
+            re.sub(r"^#include <(?:zephyr|zmk)/.*", "", host, flags=re.M))
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "scan_under_test.h").write_text(code)
+        harness = Path(__file__).with_name("nano_scan.c")
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", tmp,
+                        "-I", str(src), str(harness), "-o", tmp + "/scan"], check=True)
+        subprocess.run([tmp + "/scan"], check=True)
+    print("Nano auto-return: connected, discovery, disconnect, busy, hold, typing and unsaved edits passed")
 
 
 def test_usb_grace(activity):

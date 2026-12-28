@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: MIT
  * Standalone image: listen for the Nano now and then, and return to Dongle
  * mode when it is plugged into a running computer. */
+#include <errno.h>
 #include <string.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/kernel.h>
@@ -21,6 +22,7 @@ LOG_MODULE_REGISTER(velvet_auto, CONFIG_ZMK_LOG_LEVEL);
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
 extern void velvet_wake_radio(void);
 #else
+extern int velvet_host_nano_scan(bool open);
 static inline void velvet_wake_radio(void) {}
 #endif
 extern bool ks_unsaved(void);
@@ -134,12 +136,22 @@ static bool typed_recently(void) {
 /* 1: heard the Nano, 0: listened to the end without it, negative: no result. */
 static int listen(void) {
 #if !IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
-    /* In pure BLE Split host mode, central.c already runs the scanner and
-     * delivers every report to our registered callback. Do not contend with it. */
+    /* Arm before starting: the first scan response can arrive immediately. */
     atomic_set(&heard, 0);
     k_sem_reset(&finish);
+    atomic_set(&scanning, 1);
+    int owned = velvet_host_nano_scan(true);
+    if (owned < 0) {
+        atomic_set(&scanning, 0);
+        return owned;
+    }
+    atomic_inc(&diag_scans);
     bool cut = typed_recently() || k_sem_take(&finish, K_MSEC(LISTEN_MS)) == 0;
+    atomic_set(&scanning, 0);
+    int err = owned ? velvet_host_nano_scan(false) : 0;
+    atomic_set(&diag_err, err);
     if (atomic_get(&heard)) return 1;
+    if (err) return err;
     return cut ? -EINTR : 0;
 #else
     static bool running;

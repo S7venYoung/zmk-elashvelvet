@@ -75,6 +75,30 @@ def patch(app):
 #endif /* VELVET_HOST_DISCOVERY */
 """ + parser + source[end:]
             central.write_text(source)
+        # The split central stops scanning as soon as the only slot fills.
+        # Serialize temporary Nano scans with ordinary left discovery.
+        replace(central, "static bool is_scanning = false;", """static bool is_scanning = false;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+#include <zephyr/sys/atomic.h>
+static atomic_t velvet_nano_window;
+#endif""", "static atomic_t velvet_nano_window;")
+        replace(central, "static int start_scanning(void) {", """static int start_scanning(void) {
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    /* A disconnect during a Nano window is serviced when it closes. */
+    if (atomic_get(&velvet_nano_window)) return 0;
+#endif""", "atomic_get(&velvet_nano_window)")
+        scan = "    int err = bt_le_scan_start(BT_LE_SCAN_PASSIVE, split_central_device_found);"
+        replace(central, scan, """#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+    /* VELVET_ACTIVE_DISCOVERY: Nano can put alternating telemetry in SCAN_RSP.
+     * Keep receiving updates from the same address while seeking the left. */
+    const struct bt_le_scan_param discovery = {
+        .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = BT_GAP_SCAN_FAST_INTERVAL,
+        .window = BT_GAP_SCAN_FAST_WINDOW,
+    };
+    int err = bt_le_scan_start(&discovery, split_central_device_found);
+#else
+""" + scan + """
+#endif""", "VELVET_ACTIVE_DISCOVERY")
         msg = '        LOG_ERR("Scanning failed to start (err %d)", err);'
         replace(central, msg, """
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
@@ -82,6 +106,39 @@ def patch(app):
 #endif
 """ + msg, "VELVET_SCAN_ROLLBACK")
         c_anchor = "static void notify_transport_status(void) {"
+        replace(central, c_anchor, """
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
+/* Only the auto thread opens/closes windows. Return 1 for a private window,
+ * 0 to share discovery, or a negative error. Never stop a shared scan. */
+int velvet_host_nano_scan(bool open);
+int velvet_host_nano_scan(bool open) {
+    int err;
+    if (open) {
+        if (!is_enabled || peripherals[0].state == PERIPHERAL_SLOT_STATE_CONNECTING)
+            return -EINTR;
+        if (is_scanning || peripherals[0].state != PERIPHERAL_SLOT_STATE_CONNECTED)
+            return start_scanning();
+        atomic_set(&velvet_nano_window, 1);
+        /* 30 ms every 120 ms, no duplicate filtering. */
+        const struct bt_le_scan_param param = {
+            .type = BT_LE_SCAN_TYPE_ACTIVE, .interval = 192, .window = 48,
+        };
+        /* Recheck after claiming the window in case the left just dropped. */
+        err = -EINTR;
+        if (is_enabled && !is_scanning && peripherals[0].state == PERIPHERAL_SLOT_STATE_CONNECTED)
+            err = bt_le_scan_start(&param, NULL);
+        if (!err) return 1;
+    } else {
+        if (!atomic_get(&velvet_nano_window)) return 0;
+        err = bt_le_scan_stop();
+    }
+    atomic_set(&velvet_nano_window, 0);
+    /* Retry any left discovery deferred during the window or a failed start. */
+    int resume = peripherals[0].state == PERIPHERAL_SLOT_STATE_OPEN ? start_scanning() : 0;
+    return err ? err : resume;
+}
+#endif
+""" + c_anchor, "int velvet_host_nano_scan(bool open)")
         replace(central, "    int slot_idx = reserve_peripheral_slot(addr);", """    int slot_idx = reserve_peripheral_slot(addr);
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1 && IS_ENABLED(CONFIG_ZMK_SPLIT_BLE)
     extern void velvet_central_slot_rc(int rc);

@@ -12,6 +12,12 @@ def patch(source):
          '#define VELVET_NANO_SINGLE_ADVERTISER 1'),
         ('#define NAME_ADV_INTERVAL_IDLE     1  // Every cycle when idle (30s interval)',
          '#define NAME_ADV_INTERVAL_IDLE     10  // Keep status packets flowing when idle'),
+        ('    const bool split_ready = prospector_split_fully_connected();', '''
+    /* The ESB receiver has no BLE split links to wait for. The BLE-only
+     * burst gate would discard every other payload on silent ticks, which
+     * can suppress the alternating Nano presence frame indefinitely. */
+    const bool split_ready = IS_ENABLED(CONFIG_ZMK_SPLIT_ESB) ||
+                             prospector_split_fully_connected();'''),
         ('    build_manufacturer_payload();', '''
     /* Give USB enumeration and the short-replug recovery path priority.
      * This is a USB-powered dongle: no status broadcasting before HID is ready.
