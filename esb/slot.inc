@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: MIT
 /* Included in damex esb_link.c. The hop engine and packet dispatch belong to
- * damex. Only the two boards sharing RADIO with BLE need this ownership gate. */
+ * damex. Only Nano, left and standalone right include this MPSL gate. */
 #include "timeslot.h"
 static struct esb_config saved_radio;
 static atomic_t in_slot;
-#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) || IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
 static atomic_t irq_off, ready_slots, radio_signals, end_slots;
 void velvet_radio_irq_seen(void);
 void velvet_radio_irq_seen(void) { atomic_inc(&radio_signals); }
@@ -21,6 +20,9 @@ static void velvet_signal_stats(uint32_t *out) {
     out[2] = atomic_get(&radio_signals);
     out[3] = atomic_get(&end_slots);
 }
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
+void velvet_nano_radio_stats(uint32_t *values);
+void velvet_nano_radio_stats(uint32_t *values) { velvet_signal_stats(values); }
 #endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
 static atomic_t grants, starts, last_failure;
@@ -193,11 +195,9 @@ void velvet_grant_service(void) {
 static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     if (signal == APP_TS_STOPPED) {
         if (!atomic_set(&in_slot, 0)) return;
-#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) || IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
         /* Snapshot sticky flags before shutdown. ESB may already have cleared them. */
         if (NRF_RADIO->EVENTS_READY) atomic_inc(&ready_slots);
         if (NRF_RADIO->EVENTS_END) atomic_inc(&end_slots);
-#endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
         save_unacked();
 #endif
@@ -240,6 +240,7 @@ static void ownership(zmk_split_esb_timeslot_callback_type_t signal) {
     }
 #else
     if (esb_init(&saved_radio)) return;
+    velvet_arm_radio();
     if (esb_link_radio_setup()) {
         esb_disable();
         return;

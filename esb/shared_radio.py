@@ -1,4 +1,4 @@
-"""Keep MPSL as the sole RADIO IRQ owner in the two Velvet BLE images."""
+"""Keep MPSL as the sole RADIO IRQ owner on Nano and both Velvet BLE images."""
 import re
 
 

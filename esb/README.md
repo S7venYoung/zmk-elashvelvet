@@ -40,6 +40,8 @@
 - Cormoran 的短事件用 12 字节名称上限和 24 字节数据上限，适配 48 字节载荷。保留 vldash、vlcat、vlthalf 和 vldack。ESB 模式关掉大包 DYA 分体 RPC 和跨设备矩阵诊断，主机本地 DYA 改键仍保留。Nano 保留本机 Watchdog、Studio 查询和卡死检测，关闭超出载荷限制的 Watchdog 分体 RPC。Pad 无屏，不下发屏幕事件。
 - 右手 Dongle 和 Pad Dongle 使用上游 NCS 依赖。Nano、左手和独立右手需要 BLE，另用兼容 Zephyr 4.1 的 SDC SDK 及 [MPSL 时隙辅助代码](https://github.com/badjeff/zmk-feature-split-esb/tree/63800890d4e739fc6462fdc18ae1352ff0db20d6/src/split/esb)，仅引入校验过的 timeslot.c 和 timeslot.h。未采用该项目的 ESB 传输或跳频实现。Nano 和独立右手跳过直接独占 RADIO 的开机能量扫描，保留历史掩码恢复和运行时信道评估。
 - Nano 的 velvet_display 请求 08 01 保留前 48 字节。字节 51 是 0xE2 时，字节 48 的 bit 0、1、2 表示左、右、Pad 在线，49 为信道编号，50 为 epoch，52–54 为各自的有符号 RSSI。不要用旧 SMP 字段解释这些字节。
+- Nano、左手和独立右手的 RADIO 中断由 MPSL 统一分发，ESB 只在获准的时隙内处理无线事件。只更新 Nano 的这项修复时，选择构建目标 nano，保留原有配对和 DYA 设置。
+- Nano 的 `velvet_display 08 02` 诊断包仍为 124 字节。76–79 为 `BLE1` 时，80、84、88、92 分别是连接成功、连接失败、断开、安全状态变化的累计次数，96 是最近事件的开机毫秒数（均为小端 uint32）。100–103 分别记录最近连接错误、断开原因、安全级别和安全错误，104–105 是当前槽号及是否为空。108、112、116、120 分别记录时隙开始时中断未启用、READY、RADIO 分发及 END 的计数（小端 uint32）。计数重启清零，排查时比较手机点击配对前后的差值，历史错误码不会因连接成功清零。
 
 主机测试直接引用适配后的上游 esb_wire.c、esb_keepalive.c、hop_policy.c。Actions 需核对实际链接占用、SDC 配置和双镜像边界。实机另需检查三端同时输入、按住时断电、休眠首键、右手切换后左手唤醒、屏幕主题、WPM、电量、扫描仪与 Cube，以及续航。
 

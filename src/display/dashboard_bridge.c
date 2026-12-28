@@ -11,6 +11,10 @@
 #include "common/dashboard_data.h"
 #include "common/dashboard_debug.h"
 #include <pb_encode.h>
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+#include <zephyr/bluetooth/conn.h>
+#include <zmk/ble.h>
+#endif
 
 BUILD_ASSERT(sizeof(DASH_EVENT)-1 <= CONFIG_ZMK_SPLIT_RELAY_EVENT_TYPE_NAME_LEN,
              "DASH_EVENT exceeds split relay event-name capacity");
@@ -24,6 +28,66 @@ static struct zmk_rpc_custom_subsystem_meta meta={ZMK_RPC_CUSTOM_SUBSYSTEM_UI_UR
  .security=ZMK_STUDIO_RPC_HANDLER_UNSECURED};
 /* RAM-only observations; never create another persistable Custom Setting. */
 static struct k_spinlock debug_lock;
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+/* Nano has no BLE split peers. Count host events without retaining identities. */
+static struct {
+    uint32_t connected, failed, disconnected, security, last_ms;
+    uint8_t hci_error, reason, level, security_error;
+} nano_ble;
+static void nano_host_connected(struct bt_conn *conn, uint8_t err) {
+    ARG_UNUSED(conn);
+    k_spinlock_key_t key = k_spin_lock(&debug_lock);
+    if (err) {
+        nano_ble.failed++;
+        nano_ble.hci_error = err;
+    } else {
+        nano_ble.connected++;
+    }
+    nano_ble.last_ms = k_uptime_get_32();
+    k_spin_unlock(&debug_lock, key);
+}
+static void nano_host_disconnected(struct bt_conn *conn, uint8_t reason) {
+    ARG_UNUSED(conn);
+    k_spinlock_key_t key = k_spin_lock(&debug_lock);
+    nano_ble.disconnected++;
+    nano_ble.reason = reason;
+    nano_ble.last_ms = k_uptime_get_32();
+    k_spin_unlock(&debug_lock, key);
+}
+static void nano_host_security(struct bt_conn *conn, bt_security_t level, enum bt_security_err err) {
+    ARG_UNUSED(conn);
+    k_spinlock_key_t key = k_spin_lock(&debug_lock);
+    nano_ble.security++;
+    nano_ble.level = level;
+    nano_ble.security_error = err;
+    nano_ble.last_ms = k_uptime_get_32();
+    k_spin_unlock(&debug_lock, key);
+}
+BT_CONN_CB_DEFINE(velvet_nano_host_cb) = {
+    .connected = nano_host_connected,
+    .disconnected = nano_host_disconnected,
+    .security_changed = nano_host_security,
+};
+static void nano_host_snapshot(uint8_t *out) {
+    extern void velvet_nano_radio_stats(uint32_t *values);
+    uint32_t radio[4];
+    velvet_nano_radio_stats(radio);
+    BUILD_ASSERT(DASH_DEBUG_SIZE >= 124);
+    memcpy(out + 76, "BLE1", 4);
+    dash_debug_put32(out + 80, nano_ble.connected);
+    dash_debug_put32(out + 84, nano_ble.failed);
+    dash_debug_put32(out + 88, nano_ble.disconnected);
+    dash_debug_put32(out + 92, nano_ble.security);
+    dash_debug_put32(out + 96, nano_ble.last_ms);
+    out[100] = nano_ble.hci_error;
+    out[101] = nano_ble.reason;
+    out[102] = nano_ble.level;
+    out[103] = nano_ble.security_error;
+    out[104] = zmk_ble_active_profile_index();
+    out[105] = zmk_ble_active_profile_is_open();
+    for (unsigned i = 0; i < 4; i++) dash_debug_put32(out + 108 + 4*i, radio[i]);
+}
+#endif
 static uint8_t debug_response[DASH_DEBUG_SIZE];
 static uint8_t acknowledgements[2][DASH_ACK_SIZE];
 static uint32_t acknowledgement_at[2];
@@ -87,6 +151,9 @@ static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
 #elif IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  extern void velvet_esb_diagnostics(uint8_t *out);
  velvet_esb_diagnostics(debug_response+48);
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
+ if(detail) nano_host_snapshot(debug_response);
+#endif
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_STATUS_ADVERTISEMENT)
  if(detail){
   extern void velvet_nano_adv_snapshot(uint32_t out[5]);

@@ -12,3 +12,7 @@ cc -std=gnu11 -Wall -Werror -I"$d" -I"$src" -include esb/tests/mock.h \
     "$src/esb_wire.c" "$src/esb_keepalive.c" "$src/hop_policy.c" esb/tests/test.c -o "$d/test"
 "$d/test"
 echo "damex wire, 77-key reconcile and channel policy passed"
+touch "$d/timeslot.h"
+cc -std=gnu11 -Wall -Werror -I"$d" esb/tests/nano_grant.c -o "$d/nano_grant"
+"$d/nano_grant"
+echo "Nano RADIO grant and shutdown tests passed"

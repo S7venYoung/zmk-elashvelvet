@@ -55,6 +55,7 @@ def install(mode):
         if mode == 'left':
             from grant import track_unacked
             track_unacked(root / "nrf/subsys/esb/esb.c")
+    if mode in ('left', 'host', 'nano'):
         patch_radio(root / 'nrf/subsys/esb/esb.c',
                     root / 'zmk-feature-split-esb/src/timeslot.c')
     overlay = (HERE / 'radio.overlay').read_text()
@@ -125,7 +126,6 @@ def verify(mode, path):
         expected.append('CONFIG_ZMK_SPLIT_ESB_PERIPHERAL_TRANSPORT_ESB=y')
     if mode in ('left','nano','host'):
         expected += ['CONFIG_BT_LL_SOFTDEVICE=y', 'CONFIG_ESB_DYNAMIC_INTERRUPTS=y']
-    if mode in ('left', 'host'):
         expected += ['CONFIG_MPSL_DYNAMIC_INTERRUPTS=y', 'CONFIG_ESB_SYS_TIMER2=y']
     if mode == 'nano':
         if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
