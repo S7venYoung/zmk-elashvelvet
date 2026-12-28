@@ -20,7 +20,8 @@ static void adv_work_handler(struct k_work *work) {
 ''')
 gate = sender[sender.index('    const bool split_ready ='):]
 assert 'zmk_ad_restore[] = {\n    BT_DATA_BYTES(BT_DATA_SVC_DATA16, VELVET_NANO_MARKER),' in sender
-assert sender.index('k_uptime_get() < 15000 || !zmk_usb_is_hid_ready()') < sender.index('velvet_scanner_payload(')
+early = sender[sender.index('    const int64_t boot_ms'):sender.index('    build_manufacturer_payload();')]
+assert sender.index(early) < sender.index('velvet_scanner_payload(')
 root = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp:
     out = Path(tmp)
@@ -41,6 +42,27 @@ struct zmk_hid_keyboard_report *zmk_hid_get_keyboard_report(void);
 #include "scanner_payload.h"
 #define IS_ENABLED(x) (x)
 #define CONFIG_ZMK_SPLIT_ESB esb
+#define BT_LE_ADV_OPT_FORCE_NAME_IN_AD 1
+#define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
+#define MIN(a,b) ((a)<(b)?(a):(b))
+#define K_SECONDS(s) ((s)*1000)
+#define K_MSEC(ms) (ms)
+static int64_t now, delay;
+static int adv_work, nano_ready, full, calls, accepted, rc;
+static bool hid;
+static const int zmk_ad_restore[] = {1,2,3,4};
+static void atomic_inc(int *n) { ++*n; }
+static int64_t k_uptime_get(void) { return now; }
+static bool zmk_usb_is_hid_ready(void) { return hid; }
+static void k_work_reschedule(int *work, int64_t ms) { assert(work==&adv_work); delay=ms; }
+static int bt_le_adv_update_data(const int *ad, size_t n, void *sd, size_t len) {
+    assert(ad==zmk_ad_restore && n==4 && !sd && !len); ++calls; return rc;
+}
+static void nano_adv_result(int path, int err) { assert(path==4 && err==rc); if(!err) ++accepted; }
+static void run_tick(bool esb) {
+""" + early + r"""
+    ++full;
+}
 static bool ble_ready;
 static bool prospector_split_fully_connected(void) { return ble_ready; }
 static bool continuous(bool esb) {
@@ -54,6 +76,15 @@ void fight_telemetry_read(uint8_t wpm[2], uint8_t battery[2], uint8_t *valid) {
     wpm[0]=17; wpm[1]=24; battery[0]=0; battery[1]=75; *valid=7;
 }
 int main(void) {
+    hid=true; now=1999; run_tick(true); assert(!calls && !full);
+    hid=false; now=2000; run_tick(true); assert(!calls && !full);
+    hid=true; run_tick(false); assert(!calls && !full);
+    rc=-11; run_tick(true); assert(calls==1 && !accepted && !full);
+    now=2999; run_tick(true); assert(calls==1 && !full);
+    now=3000; rc=0; run_tick(true); assert(calls==2 && accepted==1 && !full);
+    now=14999; run_tick(true); assert(calls==3 && !full && delay==1);
+    now=15000; hid=false; run_tick(true); assert(!full && calls==3);
+    hid=true; run_tick(true); assert(full==1 && nano_ready==4 && calls==3);
     const uint8_t marker[] = {VELVET_NANO_MARKER};
     /* Appearance + flags + HID/BAS + complete name + service data. */
     assert(4 + 3 + 6 + 2 + strlen("Velvet46") + 2 + sizeof(marker) <= 31);

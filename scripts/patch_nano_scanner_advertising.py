@@ -48,12 +48,27 @@ static void adv_work_handler(struct k_work *work) {
     const bool split_ready = IS_ENABLED(CONFIG_ZMK_SPLIT_ESB) ||
                              prospector_split_fully_connected();'''),
         ('    build_manufacturer_payload();', '''
-    /* Give USB enumeration and the short-replug recovery path priority.
-     * This is a USB-powered dongle: no status broadcasting before HID is ready.
-     * Every path into this worker, including event-triggered updates, is gated.
-     */
-    if (k_uptime_get() < 15000 || !zmk_usb_is_hid_ready()) {
+    /* Leave the first two seconds to USB enumeration and replug detection. */
+    const int64_t boot_ms = k_uptime_get();
+    if (boot_ms < 2000 || !zmk_usb_is_hid_ready()) {
         k_work_reschedule(&adv_work, K_SECONDS(1));
+        return;
+    }
+
+    /* Announce presence on the existing ZMK advertiser before starting
+     * telemetry. Never start or stop an advertiser during the recovery window.
+     * Refresh at most once a second in case ZMK restarts advertising. */
+    if (boot_ms < 15000) {
+#if defined(BT_LE_ADV_OPT_FORCE_NAME_IN_AD)
+        static int64_t next_marker_ms;
+        if (IS_ENABLED(CONFIG_ZMK_SPLIT_ESB) && boot_ms >= next_marker_ms) {
+            next_marker_ms = boot_ms + 1000;
+            atomic_inc(&nano_ready);
+            int rc = bt_le_adv_update_data(zmk_ad_restore, ARRAY_SIZE(zmk_ad_restore), NULL, 0);
+            nano_adv_result(4, rc);
+        }
+#endif
+        k_work_reschedule(&adv_work, K_MSEC(MIN(1000, 15000 - boot_ms)));
         return;
     }
 
