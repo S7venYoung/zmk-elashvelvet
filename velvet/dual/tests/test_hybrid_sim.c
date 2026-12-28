@@ -12,15 +12,7 @@
 #include "../link.h"
 #include "../auto.h"
 #include "../left_layout.h"
-
-/* Simulate left_ble_link.c watch_thread decision. */
-static bool left_ble_should_return_esb(bool connected, bool nano_seen,
-                                       bool host_seen, uint32_t host_last_ms,
-                                       uint32_t disc_ms, uint32_t now) {
-    if (connected) return false;
-    bool host_alive = host_seen && (uint32_t)(now - host_last_ms) < 6000u;
-    return nano_seen || (!host_alive && (uint32_t)(now - disc_ms) > 10000u);
-}
+#include "../handoff.h"
 
 /* Simulate left_esb (link.c) select_host decision for switching to Slot B. */
 static bool left_esb_should_boot_ble(bool ready, bool target_is_host,
@@ -68,13 +60,26 @@ int main(void) {
 
     /* 4. Left BLE -> Left ESB handoff. */
     /* Connected to standalone host: never return to ESB even if Nano is heard. */
-    assert(!left_ble_should_return_esb(true, true, true, 1000, 0, 20000));
+    assert(!velvet_left_fallback(true, true, true, 1000, 0, 20000));
     /* Disconnected and Nano heard: return to ESB immediately. */
-    assert(left_ble_should_return_esb(false, true, true, 1000, 1000, 2000));
-    /* Disconnected, host still alive (<6s), Nano absent: stay in BLE to reconnect. */
-    assert(!left_ble_should_return_esb(false, false, true, 10000, 10000, 14000));
-    /* Disconnected, host gone (>10s since disc and >6s since beacon): return to ESB. */
-    assert(left_ble_should_return_esb(false, false, true, 1000, 1000, 12000));
+    assert(velvet_left_fallback(false, true, true, 1000, 1000, 2000));
+    /* Beacon lease and disconnect grace must both expire. */
+    assert(!velvet_left_fallback(false, false, true, 21000, 1000, 30999));
+    assert(velvet_left_fallback(false, false, true, 21000, 1000, 31000));
+    assert(!velvet_left_fallback(false, false, false, 0, 1000, 26000));
+    assert(velvet_left_fallback(false, false, false, 0, 1000, 26001));
+    assert(velvet_left_fallback(false, false, false, 0, UINT32_MAX - 25000u, 0));
+
+    /* Reject other events, unknown versions, other slots and wrong lengths. */
+    const uint8_t request[] = {1, 0, 0};
+    assert(velvet_nano_requested("velvet.nano", request, 2));
+    assert(!velvet_nano_requested("dashboard", request, 2));
+    assert(!velvet_nano_requested("velvet.nano", (uint8_t[]){2, 0}, 2));
+    assert(!velvet_nano_requested("velvet.nano", (uint8_t[]){1, 1}, 2));
+    assert(!velvet_nano_requested("velvet.nano", request, 1));
+    assert(!velvet_nano_requested("velvet.nano", request, 3));
+    assert(!velvet_nano_requested("velvet.nano", NULL, 2));
+    assert(!velvet_nano_requested(NULL, request, 2));
 
     /* 5. Right host auto-return policy (pure BLE host). */
     assert(velvet_presence(false, true) == VELVET_GO_DONGLE);

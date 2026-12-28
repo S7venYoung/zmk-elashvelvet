@@ -37,6 +37,9 @@ jobs:
           sh src/keymap_sync/tests/run.sh
           cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_policy.c -o /tmp/velvet-policy
           /tmp/velvet-policy
+          cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_hybrid_sim.c -o /tmp/velvet-hybrid
+          /tmp/velvet-hybrid
+          python3 velvet/dual/tests/test_handoff.py
           python3 velvet/dual/tests/test_package.py
           python3 velvet/dual/tests/test_integration.py
           cc -std=c11 -Wall -Wextra -Werror pad/dual/tests/test_policy.c -o /tmp/pad-policy

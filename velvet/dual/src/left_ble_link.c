@@ -9,7 +9,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/atomic.h>
+#include <zmk/event_manager.h>
 #include "../auto.h"
+#include "../handoff.h"
 #include "../link.h"
 
 LOG_MODULE_REGISTER(velvet_left_ble, CONFIG_ZMK_LOG_LEVEL);
@@ -19,7 +21,28 @@ extern int velvet_left_select_identity(uint8_t identity);
 
 static atomic_t connected, host_seen, host_last_ms, nano_seen, id_ready, last_err;
 static atomic_t conn_cnt, disc_reason, sec_lvl, sec_err;
-static uint32_t disc_ms;
+static atomic_t disc_ms;
+
+/* Use the same work item for both paths. k_work_schedule keeps the first
+ * deadline when another copy arrives, even if the BLE link drops afterwards. */
+static void return_to_nano(struct k_work *work) {
+    ARG_UNUSED(work);
+    int err = velvet_left_reboot_to(0);
+    if (err) atomic_set(&last_err, err);
+}
+static K_WORK_DELAYABLE_DEFINE(nano_work, return_to_nano);
+
+static int on_nano_request(const zmk_event_t *eh) {
+    const struct zmk_relay_event_received *e = as_zmk_relay_event_received(eh);
+    if (!e || e->source != 0 ||
+        !velvet_nano_requested(e->event_name, e->event_data, e->event_data_size)) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+    if (atomic_get(&connected)) k_work_schedule(&nano_work, K_MSEC(VELVET_NANO_LEFT_MS));
+    return ZMK_EV_EVENT_HANDLED;
+}
+ZMK_LISTENER(velvet_nano_handoff, on_nano_request);
+ZMK_SUBSCRIPTION(velvet_nano_handoff, zmk_relay_event_received);
 
 void velvet_left_ble_diag(int *out_err, uint8_t *out_flags);
 void velvet_left_ble_diag(int *out_err, uint8_t *out_flags) {
@@ -50,9 +73,9 @@ static void on_connected(struct bt_conn *conn, uint8_t err) {
 }
 static void on_disconnected(struct bt_conn *conn, uint8_t reason) {
     ARG_UNUSED(conn);
+    atomic_set(&disc_ms, (atomic_val_t)k_uptime_get_32());
     atomic_set(&connected, 0);
     atomic_set(&disc_reason, (atomic_val_t)reason);
-    disc_ms = k_uptime_get_32();
 }
 static void on_security_changed(struct bt_conn *conn, bt_security_t level,
                                 enum bt_security_err err) {
@@ -133,7 +156,7 @@ static void setup_work_fn(struct k_work *work) {
 
 __attribute__((used, noinline))
 void velvet_link_start(void) {
-    disc_ms = k_uptime_get_32();
+    atomic_set(&disc_ms, (atomic_val_t)k_uptime_get_32());
     bt_le_scan_cb_register(&scan_cb);
     k_work_schedule(&setup_work, K_NO_WAIT);
 }
@@ -151,12 +174,10 @@ static void watch_thread(void *a, void *b, void *c) {
                 k_sleep(K_MSEC(1200));
                 (void)bt_le_scan_stop();
             }
-            uint32_t now = k_uptime_get_32();
-            bool host_alive = atomic_get(&host_seen) &&
-                              (uint32_t)(now - (uint32_t)atomic_get(&host_last_ms)) < 10000u;
-            /* Return to ESB if Nano is heard, or if standalone host is gone >25s. */
-            if (atomic_get(&nano_seen) || (!host_alive && (uint32_t)(now - disc_ms) > 25000u)) {
-                (void)velvet_left_reboot_to(0);
+            if (velvet_left_fallback(atomic_get(&connected), atomic_get(&nano_seen),
+                                     atomic_get(&host_seen), atomic_get(&host_last_ms),
+                                     atomic_get(&disc_ms), k_uptime_get_32())) {
+                k_work_schedule(&nano_work, K_NO_WAIT);
             }
         }
         k_sleep(K_SECONDS(5));

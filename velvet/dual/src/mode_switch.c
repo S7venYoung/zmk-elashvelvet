@@ -16,6 +16,9 @@
 #include "../auto.h"
 #if CONFIG_VELVET_DUAL_SLOT == 1
 #include <zmk/endpoints.h>
+#include <zmk/event_manager.h>
+#include <zmk/split/central.h>
+#include "../handoff.h"
 #include "../../../src/keymap_sync/ks_host.h"
 #endif
 LOG_MODULE_REGISTER(velvet_dual, CONFIG_ZMK_LOG_LEVEL);
@@ -67,10 +70,44 @@ static int store_mode(unsigned mode, bool hold) {
     err = flash_read(flash, at, old, sizeof(old));
     return err ? err : memcmp(old, record, sizeof(old)) ? -EIO : 0;
 }
+#if CONFIG_VELVET_DUAL_SLOT == 1
+BUILD_ASSERT(sizeof(VELVET_NANO_EVENT) - 1 <= CONFIG_ZMK_SPLIT_RELAY_EVENT_TYPE_NAME_LEN);
+BUILD_ASSERT(sizeof(velvet_nano_request) <= CONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN);
+BUILD_ASSERT(VELVET_NANO_LEFT_MS > VELVET_NANO_SENDS * VELVET_NANO_INTERVAL_MS);
+
+/* The BLE transport drains its queue on this same workqueue. Yield between
+ * attempts, including after the last one. Keypresses can cancel action_work
+ * but must never cancel a reboot after committing the mode journal. */
+static unsigned nano_attempts;
+static void notify_left(struct k_work *work);
+static K_WORK_DELAYABLE_DEFINE(notify_work, notify_left);
+static void notify_left(struct k_work *work) {
+    ARG_UNUSED(work);
+    if (nano_attempts < VELVET_NANO_SENDS) {
+        struct zmk_split_relay_event_payload payload = {
+            .header.event_type_size = sizeof(VELVET_NANO_EVENT) - 1,
+            .header.event_data_size = sizeof(velvet_nano_request),
+            .event_type = VELVET_NANO_EVENT,
+        };
+        memcpy(payload.event_data, velvet_nano_request, sizeof(velvet_nano_request));
+        nano_attempts++;
+        int err = zmk_split_central_send_relay_event(&payload);
+        if (err) LOG_WRN("Nano handoff relay failed (%d)", err);
+        if (k_work_reschedule(&notify_work, K_MSEC(VELVET_NANO_INTERVAL_MS)) >= 0) return;
+    }
+    zmk_endpoint_clear_reports();
+    sys_reboot(SYS_REBOOT_COLD);
+}
+#endif
+
 static void perform_action(struct k_work *work) {
     ARG_UNUSED(work);
+#if CONFIG_VELVET_DUAL_SLOT == 1
+    if (nano_attempts) return;
+#endif
     int err;
-    if (action == 2) {
+    bool bootloader = action == 2;
+    if (bootloader) {
         err = bootmode_set(BOOT_MODE_TYPE_BOOTLOADER);
     } else {
         unsigned next = CONFIG_VELVET_DUAL_SLOT ^ 1;
@@ -84,6 +121,10 @@ static void perform_action(struct k_work *work) {
     last_error = err;
     if (err) { LOG_ERR("Mode/boot request failed: %d", err); return; }
 #if CONFIG_VELVET_DUAL_SLOT == 1
+    if (!bootloader) {
+        notify_left(work);
+        return;
+    }
     zmk_endpoint_clear_reports();
 #endif
     sys_reboot(SYS_REBOOT_COLD);
