@@ -10,6 +10,10 @@
 
 #define TYPING_MS 2000
 extern bool velvet_esb_connected(void);
+extern bool velvet_web_transfer_active(void) __attribute__((weak));
+static bool theme_busy(void) {
+    return velvet_web_transfer_active && velvet_web_transfer_active();
+}
 uint32_t ks_diag[KS_D_COUNT];
 static struct ks_page work_page;
 static uint8_t inbox[KS_MESSAGE];
@@ -64,7 +68,7 @@ static int ask(uint8_t *req, size_t size, uint8_t reply[KS_MESSAGE]) {
     k_spin_unlock(&lock, held);
     k_sem_reset(&arrived);
     for (int i = 0; i < 48; i++) {
-        if (typing()) return -EINTR;
+        if (typing() || theme_busy()) return -EINTR;
         if (!velvet_esb_connected()) return -ENOTCONN;
         (void)(i % 12 ? post((const uint8_t[]){KS_NOP, 0}, 2) : post(req, size));
         if (k_sem_take(&arrived, K_MSEC(15)) == 0) {
@@ -98,7 +102,7 @@ static void run(void *a, void *b, void *c) {
     ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
     k_sleep(K_SECONDS(3));
     for (;;) {
-        if (velvet_esb_connected() && !typing()) {
+        if (velvet_esb_connected() && !typing() && !theme_busy()) {
             int result = ks_client_pass(KS_PROFILE, &work_page);
             ks_diag[KS_D_STATE] = result;
             if (result < 0) ks_diag[KS_D_ERROR] = result;

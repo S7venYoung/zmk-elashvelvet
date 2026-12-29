@@ -318,7 +318,12 @@ def adapt(mode, module, app, cache=None):
              '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT MAX(BLE_PERIPHERAL_COUNT, WIRED_PERIPHERAL_COUNT)',
              '#define ZMK_SPLIT_CENTRAL_PERIPHERAL_COUNT 3')
         swap(src/'central.c','    if (esb_link_pipe_is_relay(source)) {','''    if (command.type == ZMK_SPLIT_TRANSPORT_CENTRAL_CMD_TYPE_RELAY_EVENT) {
-        /* Keymap sync replies name their keyboard; Pad takes no other relays. */
+        /* Targeted maintenance traffic never goes to the other hand or Pad. */
+        if (!strcmp(command.data.relay_event.event_type, "vt1")) {
+            const uint8_t *p = command.data.relay_event.event_data;
+            if (command.data.relay_event.header.event_data_size < 11 ||
+                memcmp(p, "VT\\1", 3) || p[4] > 1 || p[4] != source) return 0;
+        }
         bool sync = !strncmp(command.data.relay_event.event_type, "kmsyncr", 8);
         if (sync ? command.data.relay_event.event_data[0] != source : source == 2) return 0;
     }

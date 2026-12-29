@@ -145,6 +145,7 @@ jobs:
           python3 scripts/patch_dongle_status_fields.py dependencies/prospector-zmk-module/src/status_advertisement.c
           python3 pad/dual/prepare_nano_build.py
           python3 esb/prepare.py install nano
+          python3 scripts/test_web_routing.py dependencies/zmk-feature-split-esb/src/central.c
           sh esb/tests/run.sh dependencies/zmk/app dependencies/zmk-feature-split-esb
           python3 scripts/patch_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
           python3 scripts/test_nano_wake.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
@@ -153,6 +154,7 @@ jobs:
       - name: Verify receiver capacity and collect
         run: |
           grep -q ks_nano build/velvet_nano_dongle/zephyr/zmk.map
+          grep -q velvet_web_call build/velvet_nano_dongle/zephyr/zmk.map
           python3 - <<'PY'
           from pathlib import Path
           import re

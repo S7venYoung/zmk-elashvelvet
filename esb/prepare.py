@@ -110,6 +110,10 @@ def install(mode):
         build = Path('build.yaml' if mode == 'nano' else 'velvet/dual/build-selected.yaml')
         replace(build, '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=256',
                 '-DCONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN=24')
+    if mode in ('left', 'dongle'):
+        from theme import patch_flash
+        patch_flash(root / 'zephyr/drivers/flash/soc_flash_nrf.c')
+        conf += 'CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE=y\nCONFIG_SOC_FLASH_NRF_PARTIAL_ERASE_MS=2\n'
     with cfg.open('a') as out:
         out.write('\n' + conf)
     with dts.open('a') as out:
@@ -135,6 +139,8 @@ def verify(mode, path):
     if mode == 'host':
         expected += ['CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_ZMK_BLE=y', 'CONFIG_BT_EXT_ADV=y']
         assert 'velvet_esb_left' in dts and 'velvet_esb_pad' not in dts and 'velvet_esb_dongle' not in dts
+    if mode in ('left','dongle'):
+        expected += ['CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE=y', 'CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE_MS=2']
     if 'CONFIG_ZMK_SPLIT_BLE=y' in cfg:
         raise ValueError('Unexpected BLE split role')
     for setting in expected:

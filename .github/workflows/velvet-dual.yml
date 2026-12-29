@@ -37,6 +37,11 @@ jobs:
           sh src/keymap_sync/tests/run.sh
           cc -std=c11 -Wall -Wextra -Werror src/display/tests/test_web_theme.c -o /tmp/web-theme
           /tmp/web-theme
+          cc -std=c11 -Wall -Wextra -Werror src/display/tests/test_web_transfer.c -o /tmp/web-transfer
+          /tmp/web-transfer
+          python3 scripts/test_web_flash.py
+          python3 scripts/test_web_routing.py
+          python3 scripts/test_dashboard_theme_cache.py
           cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_policy.c -o /tmp/velvet-policy
           /tmp/velvet-policy
           cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_hybrid_sim.c -o /tmp/velvet-hybrid
@@ -70,7 +75,9 @@ jobs:
           python3 scripts/patch_nano_wake.py dependencies/zmk/app
           grep -q VELVET_NANO_WAKE dependencies/zmk/app/src/studio/uart_rpc_transport.c
       - if: matrix.mode == 'left' || matrix.mode == 'dongle'
-        run: python3 esb/prepare.py install ${{ matrix.mode }}
+        run: |
+          python3 scripts/test_web_flash.py dependencies/zephyr/drivers/flash/soc_flash_nrf.c
+          python3 esb/prepare.py install ${{ matrix.mode }}
       - if: matrix.mode == 'left'
         name: Test left key delivery against the patched sources
         run: |

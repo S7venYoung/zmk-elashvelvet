@@ -12,13 +12,14 @@ K_MSGQ_DEFINE(ks_requests, sizeof(struct request), 4, 1);
 static struct ks_nano nano;
 static uint32_t last_key;
 static bool typed;
+extern bool velvet_web_transfer_active(void);
 
 static void answer(struct k_work *work) {
     ARG_UNUSED(work);
     struct request r;
     while (k_msgq_get(&ks_requests, &r, K_NO_WAIT) == 0) {
         /* Flash writes stall the radio, so never compete with typing. */
-        bool busy = typed && k_uptime_get_32() - last_key < 2000;
+        bool busy = velvet_web_transfer_active() || (typed && k_uptime_get_32() - last_key < 2000);
         uint8_t blocked = busy ? KS_BUSY : ks_unsaved() ? KS_UNSAVED : KS_OK;
         struct zmk_split_relay_event_payload p = {.header.event_type_size = sizeof(KS_REPLY) - 1};
         size_t len = ks_nano_handle(&nano, &ks_local, r.source, r.data, r.size, blocked, p.event_data);

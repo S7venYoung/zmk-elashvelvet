@@ -104,7 +104,7 @@ static bool encode_debug(pb_ostream_t *stream,const pb_field_t *field,void *cons
         pb_encode_tag(stream,PB_WT_STRING,1)&&pb_encode_string(stream,debug_response,sizeof(debug_response));
 }
 static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
-#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
  if(req->payload.size>=11 && !memcmp(req->payload.bytes,"VT\1",3)){
   extern void velvet_web_call(const uint8_t *,unsigned,uint8_t *);
   memset(debug_response,0,sizeof(debug_response));
@@ -220,14 +220,16 @@ ZMK_LISTENER(velvet_dashboard_settings,on_settings);
 ZMK_SUBSCRIPTION(velvet_dashboard_settings,zmk_custom_setting_changed);
 static void send_snapshot(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(publish_work,send_snapshot);
-#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
-extern bool velvet_web_available(void);
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
 int velvet_web_select(void) {
     const struct zmk_custom_setting *setting=zmk_custom_setting_find("velvet_display","theme_set");
     int rc=zmk_custom_setting_set_int32(setting,DASH_THEME_MAX,ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST);
     if (!rc) k_work_reschedule(&publish_work,K_NO_WAIT);
     return rc;
 }
+#endif
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+extern bool velvet_web_available(void);
 #endif
 static bool web_ready(void) {
     k_spinlock_key_t key=k_spin_lock(&debug_lock);

@@ -44,12 +44,12 @@ static int read_value(void *arg,void *out,size_t n){memcpy(out,arg,n);return (in
 int main(void){
  assert(!theme_known); /* No default cat before a theme is known. */
  uint8_t value;
- for(value=2;value<=6;value++)assert(load_theme("theme",1,read_value,&value)==0&&theme==value);
+ for(value=2;value<=DASH_THEME_MAX;value++)assert(load_theme("theme",1,read_value,&value)==0&&theme==value);
  value=1;
  assert(load_theme("theme",1,read_value,&value)==0);
  assert(theme_known&&theme==1); /* First frame restores the info suite. */
  save_theme(NULL);assert(writes==0);
- value=7;assert(load_theme("theme",1,read_value,&value)==-EINVAL);
+ value=DASH_THEME_MAX+1;assert(load_theme("theme",1,read_value,&value)==-EINVAL);
  assert(theme==1);
  assert(load_theme("theme",2,read_value,&value)==-EINVAL);
  theme=0;save_theme(NULL);assert(writes==1&&disk==0);

@@ -1,12 +1,14 @@
 /* SPDX-License-Identifier: MIT */
+#include <errno.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
 #include <zephyr/drivers/flash.h>
 #include <zephyr/storage/flash_map.h>
 #include <zmk/event_manager.h>
+#include <zmk/split/peripheral.h>
 #include "themes/web_render.h"
+#include "web_transfer.h"
 #include "../../velvet/dual/left_layout.h"
-
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
 #define VT_SIDE 0
 #define VT_END VELVET_LEFT_SLOT_B_START
@@ -26,27 +28,31 @@ static K_MUTEX_DEFINE(panel_mutex);
 static atomic_t installed;
 static int load_panel(void) {
     active=vt_latest(banks[0],banks[1],VT_SIDE);
-    atomic_set(&installed,active!=NULL);
-    return 0;
+    atomic_set(&installed,active!=NULL); return 0;
 }
 SYS_INIT(load_panel,APPLICATION,70);
-
 bool velvet_web_available(void) { return atomic_get(&installed)!=0; }
-bool velvet_web_draw(uint8_t *p, struct cat_status s, unsigned tick) {
+bool velvet_web_draw(uint8_t *p,struct cat_status s,unsigned tick) {
     k_mutex_lock(&panel_mutex,K_FOREVER);
     bool loaded=active!=NULL;
     if (loaded) vt_draw(p,active->data,s,tick);
-    k_mutex_unlock(&panel_mutex);
-    return loaded;
+    k_mutex_unlock(&panel_mutex); return loaded;
 }
-
-/* Only the two standalone images accept uploads. Nano mode reads the
- * same pages directly. The selector's CRC covers actual code, not padding. */
-#if IS_ENABLED(CONFIG_ZMK_SPLIT_BLE) && !IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
-BUILD_ASSERT(VT_HEADER+VT_CHUNK<=CONFIG_ZMK_SPLIT_RELAY_EVENT_DATA_LEN);
 static struct vt_upload upload;
+static atomic_t erasing_theme;
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+BUILD_ASSERT(CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE && CONFIG_SOC_FLASH_NRF_PARTIAL_ERASE_MS==2);
+/* The patched NVMC driver calls this between erase slices with its flash
+ * mutex held. Only this theme's inactive pages get the cooperative gate. */
+int velvet_web_flash_slice(uint32_t address) {
+    if (address<VT_BASE || address>=VT_END || !atomic_get(&erasing_theme)) return 0;
+    k_sleep(K_MSEC(3));
+    return velvet_web_idle(VT_SAVE_IDLE_MS)?0:-EBUSY;
+}
+#endif
 static int commit_panel(struct vt_record *r) {
     if (active && active->size==r->size && !memcmp(active->data,r->data,r->size)) return VT_OK;
+    if (!velvet_web_idle(VT_SAVE_IDLE_MS)) return VT_BUSY;
     const struct velvet_image_table *t=(const void *)VELVET_SELECTOR_META;
     if (t->magic!=VELVET_META_MAGIC || t->version!=1 || t->count!=2 ||
         t->image[0].base!=VELVET_SLOT_A_START || t->image[0].length>VT_BASE-VELVET_SLOT_A_START ||
@@ -55,90 +61,95 @@ static int commit_panel(struct vt_record *r) {
     const struct vt_record *dest=banks[active==banks[0]];
     off_t at=(off_t)(uintptr_t)dest;
     r->generation=active ? active->generation+1 : 1;
-    /* Aligned writes, signature last. No page rotation until read-back succeeds. */
-    if (!device_is_ready(flash) || flash_erase(flash,at,VELVET_PAGE_SIZE) ||
-        flash_write(flash,at+4,(const uint8_t *)r+4,12+r->size) ||
-        memcmp((const uint8_t *)dest+4,(const uint8_t *)r+4,12+r->size) ||
-        flash_write(flash,at,&r->magic,4) || !vt_valid(dest,VT_SIDE)) return VT_STORAGE;
+    if (!device_is_ready(flash)) return VT_STORAGE;
+    atomic_set(&erasing_theme,1);
+    int err=flash_erase(flash,at,VELVET_PAGE_SIZE);
+    atomic_set(&erasing_theme,0);
+    if (err) return err==-EBUSY?VT_BUSY:VT_STORAGE;
+    const uint8_t *bytes=(const uint8_t *)r;
+    /* Bounded aligned writes, with the signature last. Key events can run
+     * between calls and stop a save without invalidating the active bank. */
+    for (unsigned off=4; off<16+r->size; off+=32) {
+        k_sleep(K_MSEC(3));
+        if (!velvet_web_idle(VT_SAVE_IDLE_MS)) return VT_BUSY;
+        unsigned n=MIN(32,16+r->size-off);
+        if (flash_write(flash,at+off,bytes+off,n)) return VT_STORAGE;
+    }
+    if (memcmp((const uint8_t *)dest+4,bytes+4,12+r->size)) return VT_STORAGE;
+    if (!velvet_web_idle(VT_SAVE_IDLE_MS)) return VT_BUSY;
+    if (flash_write(flash,at,&r->magic,4) || !vt_valid(dest,VT_SIDE)) return VT_STORAGE;
     k_mutex_lock(&panel_mutex,K_FOREVER);
-    active=dest;
-    atomic_set(&installed,1);
-    k_mutex_unlock(&panel_mutex);
-    return VT_OK;
+    active=dest; atomic_set(&installed,1);
+    k_mutex_unlock(&panel_mutex); return VT_OK;
 }
-static void handle_panel(const uint8_t *p,unsigned len,uint8_t *out) {
-    memcpy(out,p,VT_HEADER);
-    int rc=vt_stage(&upload,p,len,VT_SIDE);
-    if (!rc && p[3]==VT_COMMIT) rc=commit_panel(&upload.record);
-    out[11]=rc;
-    dash_debug_put32(out+12,active ? active->crc : 0);
+struct vt_request { uint8_t size,data[VT_HEADER+VT_CHUNK]; };
+K_MSGQ_DEFINE(panel_requests,sizeof(struct vt_request),1,4);
+int velvet_web_submit(const uint8_t *p,unsigned len) {
+    if (len<VT_HEADER || len>VT_HEADER+VT_CHUNK || p[4]!=VT_SIDE || memcmp(p,"VT\1",3))
+        return -EINVAL;
+    struct vt_request request={.size=len};
+    memcpy(request.data,p,len); velvet_web_touch();
+    return k_msgq_put(&panel_requests,&request,K_NO_WAIT);
 }
-#if VT_SIDE == 0
-#include <zmk/split/peripheral.h>
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB) || VT_SIDE == 0
 static int receive_panel(const zmk_event_t *eh) {
     const struct zmk_relay_event_received *e=as_zmk_relay_event_received(eh);
-    if (!e || e->source!=0 || !e->event_name || strcmp(e->event_name,VT_EVENT) ||
-        e->event_data_size<VT_HEADER || e->event_data_size>VT_HEADER+VT_CHUNK)
+    if (!e || e->source!=0 || !e->event_name || strcmp(e->event_name,VT_EVENT))
         return ZMK_EV_EVENT_BUBBLE;
+    (void)velvet_web_submit(e->event_data,e->event_data_size);
+    return ZMK_EV_EVENT_HANDLED;
+}
+ZMK_LISTENER(velvet_web_panel,receive_panel);
+ZMK_SUBSCRIPTION(velvet_web_panel,zmk_relay_event_received);
+void velvet_web_reply(const uint8_t *p) {
     struct zmk_split_transport_peripheral_event reply={
         .type=ZMK_SPLIT_TRANSPORT_PERIPHERAL_EVENT_TYPE_RELAY_EVENT,
         .data.relay_event.header={.event_type_size=sizeof(VT_ACK)-1,.event_data_size=VT_REPLY}};
     strcpy(reply.data.relay_event.event_type,VT_ACK);
-    handle_panel(e->event_data,e->event_data_size,reply.data.relay_event.event_data);
+    memcpy(reply.data.relay_event.event_data,p,VT_REPLY);
+    /* A dropped ACK is recovered by the sender repeating the same request. */
     (void)zmk_split_peripheral_report_event(&reply);
-    return ZMK_EV_EVENT_HANDLED;
 }
+#endif
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+#include <esb.h>
+extern void esb_link_send_relay_poll(void);
+extern bool velvet_esb_connected(void);
+#endif
+static void panel_worker(void *a,void *b,void *c) {
+    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+    struct vt_request r;
+    for (;;) {
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+        k_timeout_t wait=velvet_web_transfer_active()?K_MSEC(VT_STEP_MS):K_FOREVER;
 #else
-#include <zmk/split/central.h>
-#include <zmk/endpoints.h>
-#include <zmk/usb.h>
-static K_SEM_DEFINE(reply_ready,0,1);
-static struct k_spinlock reply_lock;
-static uint8_t expected[VT_HEADER], answer[VT_REPLY];
-static bool waiting;
-static int receive_panel(const zmk_event_t *eh) {
-    const struct zmk_relay_event_received *e=as_zmk_relay_event_received(eh);
-    if (!e || !e->event_name || strcmp(e->event_name,VT_ACK) || e->event_data_size!=VT_REPLY)
-        return ZMK_EV_EVENT_BUBBLE;
-    k_spinlock_key_t key=k_spin_lock(&reply_lock);
-    if (waiting && !memcmp(e->event_data,expected,VT_HEADER)) {
-        memcpy(answer,e->event_data,VT_REPLY);
-        waiting=false;
-        k_sem_give(&reply_ready);
-    }
-    k_spin_unlock(&reply_lock,key);
-    return ZMK_EV_EVENT_HANDLED;
-}
-/* Studio dispatches sequentially on its own RPC thread. Wait only there,
- * never on either split workqueue or the display thread. */
-void velvet_web_call(const uint8_t *p,unsigned len,uint8_t *out) {
-    memcpy(out,p,VT_HEADER);
-    out[11]=VT_INVALID;
-    if (len>VT_HEADER+VT_CHUNK || p[4]>1 || p[3]>VT_SELECT) return;
-    if (!zmk_usb_is_hid_ready() || zmk_endpoint_get_selected().transport!=ZMK_TRANSPORT_USB) {
-        out[11]=VT_USB; return;
-    }
-    if (p[4]==VT_SIDE) {
-        if (p[3]==VT_SELECT && len==VT_HEADER && active && active->crc==dash_debug_u32(p+5)) {
-            extern int velvet_web_select(void);
-            out[11]=velvet_web_select() ? VT_SETTING : VT_OK;
-            dash_debug_put32(out+12,active->crc);
-        } else handle_panel(p,len,out);
-        return;
-    }
-    struct zmk_split_relay_event_payload ev={.header.event_type_size=sizeof(VT_EVENT)-1,
-                                            .header.event_data_size=len};
-    strcpy(ev.event_type,VT_EVENT); memcpy(ev.event_data,p,len);
-    k_spinlock_key_t key=k_spin_lock(&reply_lock);
-    k_sem_reset(&reply_ready);
-    memcpy(expected,p,VT_HEADER); waiting=true;
-    k_spin_unlock(&reply_lock,key);
-    out[11]=VT_LINK;
-    if (!zmk_split_central_send_relay_event(&ev) && !k_sem_take(&reply_ready,K_MSEC(1350)))
-        memcpy(out,answer,VT_REPLY);
-    key=k_spin_lock(&reply_lock); waiting=false; k_spin_unlock(&reply_lock,key);
-}
+        k_timeout_t wait=K_FOREVER;
 #endif
-ZMK_LISTENER(velvet_web_panel,receive_panel);
-ZMK_SUBSCRIPTION(velvet_web_panel,zmk_relay_event_received);
+        if (!k_msgq_get(&panel_requests,&r,wait)) {
+            uint8_t out[VT_REPLY]={0}; memcpy(out,r.data,VT_HEADER);
+            if (!velvet_web_idle(r.data[3]==VT_COMMIT?VT_SAVE_IDLE_MS:VT_IDLE_MS)) out[11]=VT_BUSY;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+            else if (r.data[3]==VT_SELECT && r.size==VT_HEADER && active &&
+                     active->crc==dash_debug_u32(r.data+5)) {
+                extern int velvet_web_select(void);
+                out[11]=velvet_web_select()?VT_SETTING:VT_OK;
+            }
 #endif
+            else {
+                out[11]=vt_stage(&upload,r.data,r.size,VT_SIDE);
+                if (!out[11] && r.data[3]==VT_COMMIT) out[11]=commit_panel(&upload.record);
+            }
+            dash_debug_put32(out+12,active?active->crc:0);
+            velvet_web_reply(out);
+            if (r.data[3]==VT_COMMIT && out[11]==VT_OK) velvet_web_finish();
+        }
+#if IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
+        /* Extra ACK-fetch polls exist only during an upload. Never fill the
+         * radio FIFO ahead of keys or keep polling after the browser leaves. */
+        if (velvet_web_transfer_active() && velvet_web_idle(VT_IDLE_MS) &&
+            velvet_esb_connected() && esb_is_idle()) esb_link_send_relay_poll();
+#endif
+    }
+}
+K_THREAD_DEFINE(velvet_web_worker,2048,panel_worker,NULL,NULL,NULL,
+                K_LOWEST_APPLICATION_THREAD_PRIO,0,0);

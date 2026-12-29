@@ -19,6 +19,13 @@ endif()
 # Each screen theme owns its source files and build rules.
 add_subdirectory(src/display/themes/cat)
 
+if(CONFIG_VELVET_DUAL_LEFT OR CONFIG_VELVET_DUAL_RIGHT OR CONFIG_SHIELD_VELVET_NANO_DONGLE)
+  target_sources(app PRIVATE src/display/web_activity.c)
+endif()
+if(CONFIG_SHIELD_VELVET_NANO_DONGLE OR (CONFIG_VELVET_DUAL_RIGHT AND CONFIG_VELVET_DUAL_SLOT EQUAL 1))
+  target_sources(app PRIVATE src/display/web_bridge.c)
+endif()
+
 if(CONFIG_VELVET_DASHBOARD_DISPLAY)
   target_sources(app PRIVATE src/display/dashboard_screen.c)
   if(CONFIG_VELVET_DUAL_LEFT OR CONFIG_VELVET_DUAL_RIGHT)
