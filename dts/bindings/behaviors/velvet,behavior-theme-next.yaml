@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: MIT
+description: Cycle the paired Velvet display theme on the active central
+compatible: "velvet,behavior-theme-next"
+include: zero_param.yaml

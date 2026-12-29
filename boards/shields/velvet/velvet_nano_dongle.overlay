@@ -51,3 +51,5 @@ RC(8,0) RC(8,1) RC(8,2) RC(8,3)
         behaviors = <&mkp &mmv &msc>;
     };
 };
+
+#include "velvet-theme.dtsi"

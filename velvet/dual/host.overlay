@@ -9,3 +9,5 @@
 #include <behaviors/runtime_macro.dtsi>
 #include <behaviors/runtime_tapdance.dtsi>
 / { studio_mouse_behaviors { behaviors = <&mkp &mmv &msc>; }; };
+
+#include "../../boards/shields/velvet/velvet-theme.dtsi"

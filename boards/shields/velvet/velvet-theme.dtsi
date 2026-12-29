@@ -1,0 +1,21 @@
+/* SPDX-License-Identifier: MIT */
+/* Only the shared Nano and the standalone right hand own theme_set. */
+/ {
+    behaviors {
+        theme_next: theme_next {
+            compatible = "velvet,behavior-theme-next";
+            #binding-cells = <0>;
+            display-name = "Next Theme";
+        };
+    };
+
+    combos {
+        compatible = "zmk,combos";
+        next_theme {
+            bindings = <&theme_next>;
+            key-positions = <38 50>; /* physical left and right Shift */
+            timeout-ms = <80>;
+            require-prior-idle-ms = <120>;
+        };
+    };
+};

@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: MIT */
+#define DT_DRV_COMPAT velvet_behavior_theme_next
+#include <drivers/behavior.h>
 #include <string.h>
 #include <zephyr/kernel.h>
 #include <zephyr/init.h>
@@ -210,6 +212,46 @@ ZMK_LISTENER(velvet_dashboard_settings,on_settings);
 ZMK_SUBSCRIPTION(velvet_dashboard_settings,zmk_custom_setting_changed);
 static void send_snapshot(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(publish_work,send_snapshot);
+/* Run settings I/O outside the key event path. Multiple taps may arrive
+ * before the system workqueue gets to run. Keep every step, even then. */
+static atomic_t theme_steps;
+static void advance_theme(struct k_work *work) {
+    ARG_UNUSED(work);
+    const unsigned steps = (unsigned)atomic_set(&theme_steps, 0) % (DASH_THEME_MAX + 1);
+    if (!steps) return;
+    const struct zmk_custom_setting *setting = zmk_custom_setting_find("velvet_display", "theme_set");
+    int32_t current = 0;
+    if (zmk_custom_setting_get_int32(setting, &current) != 0) return;
+    if (current < 0 || current > DASH_THEME_MAX) current = 0;
+    int32_t next = (current + steps) % (DASH_THEME_MAX + 1);
+    if (zmk_custom_setting_set_int32(setting, next, ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST) == 0) {
+        k_work_reschedule(&publish_work, K_NO_WAIT);
+    }
+}
+static K_WORK_DEFINE(advance_theme_work, advance_theme);
+
+static int theme_pressed(struct zmk_behavior_binding *binding, struct zmk_behavior_binding_event event) {
+    ARG_UNUSED(binding);
+    ARG_UNUSED(event);
+    atomic_inc(&theme_steps);
+    k_work_submit(&advance_theme_work);
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+static int theme_released(struct zmk_behavior_binding *binding, struct zmk_behavior_binding_event event) {
+    ARG_UNUSED(binding);
+    ARG_UNUSED(event);
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+static const struct behavior_driver_api theme_api = {
+    .binding_pressed = theme_pressed,
+    .binding_released = theme_released,
+#if IS_ENABLED(CONFIG_ZMK_BEHAVIOR_METADATA)
+    .get_parameter_metadata = zmk_behavior_get_empty_param_metadata,
+#endif
+};
+BEHAVIOR_DT_INST_DEFINE(0, NULL, NULL, NULL, NULL, POST_KERNEL, CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,
+                        &theme_api);
+
 static void send_snapshot(struct k_work *work){
  ARG_UNUSED(work);uint32_t now=k_uptime_get_32();
  if(atomic_set(&dirty,0)){
