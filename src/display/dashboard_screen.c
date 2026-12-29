@@ -12,6 +12,7 @@
 #include <zmk/split/bluetooth/peripheral.h>
 #endif
 #include "themes/cat/cat_frame.h"
+#include "themes/collection/render.h"
 #include "themes/cat/cat_l8.h"
 #include "themes/cat/cat_layer.h"
 #include "common/dashboard_debug.h"
@@ -67,7 +68,7 @@ static int load_theme(const char *name,size_t len,settings_read_cb read_cb,void 
  uint8_t selected;
  int rc=read_cb(arg,&selected,sizeof(selected));
  if(rc<0)return rc;
- if(rc!=sizeof(selected)||selected>1)return -EINVAL;
+ if(rc!=sizeof(selected)||selected>DASH_THEME_MAX)return -EINVAL;
  k_spinlock_key_t key=k_spin_lock(&lock);
  /* settings_load runs before the first display frame. */
  if(!received){theme=selected;theme_known=true;}
@@ -222,14 +223,15 @@ static void refresh(lv_timer_t *timer){
 #endif
   panel_invert(packed);
  }
- else if(selected==0){
+ else if(selected!=1){
   struct cat_status c={
    .mode=IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)?CAT_NANO:CAT_SOLO,
    .output=view.keyboard.output,.profile=view.keyboard.profile,
    .connected=view.keyboard.connected,.battery_valid=view.keyboard.battery_valid,.battery=b,
    .layer_valid=view.keyboard.layer_valid,.layer=view.keyboard.layer,
   };
-  cat_render(packed,c);
+  if(selected==0)cat_render(packed,c);
+  else collection_render(packed,c,selected,now/1000u);
  }
  else if(IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT))codex_render(packed,&view);else system_render(packed,&view);
  cat_expand_l8(packed,gray);lv_obj_invalidate(image);atomic_inc(&drawn_count);

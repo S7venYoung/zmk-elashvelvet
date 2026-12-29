@@ -190,7 +190,7 @@ ZMK_SUBSCRIPTION(velvet_dashboard_ack,zmk_relay_event_received);
  ZMK_CUSTOM_SETTING_DEFINE(name,"velvet_display",key,ZMK_CUSTOM_SETTING_VALUE_TYPE_INT32, \
  ZMK_CUSTOM_SETTING_VALUE_INT32(value),ZMK_CUSTOM_SETTING_CONFIDENTIALITY_RPC_PUBLIC, \
  ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE,ZMK_CUSTOM_SETTING_PERMISSION_UNSECURE, \
- ZMK_CUSTOM_SETTING_RANGE_INT32(0,1))
+ ZMK_CUSTOM_SETTING_RANGE_INT32(0,DASH_THEME_MAX))
 THEME_SETTING(theme_set,"theme_set",0);
 ZMK_CUSTOM_SETTING_DEFINE(host_metrics,"velvet_display","host_metrics",ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES,
  ZMK_CUSTOM_SETTING_VALUE_BYTES(1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),
@@ -222,7 +222,7 @@ static void send_snapshot(struct k_work *work){
  strcpy(payload.event_type,DASH_EVENT);uint8_t*p=payload.event_data;p[0]=DASH_PACKET_VERSION;
  int32_t selected=0;
  int get_result=zmk_custom_setting_get_int32(zmk_custom_setting_find("velvet_display","theme_set"),&selected);
- p[1]=selected==1?1:0;
+ p[1]=(selected>=0&&selected<=DASH_THEME_MAX)?(uint8_t)selected:0;
  struct zmk_endpoint_instance endpoint=zmk_endpoint_get_selected();
  p[2]=DASH_OUTPUT_NONE;p[3]=0;
  if(endpoint.transport==ZMK_TRANSPORT_USB)p[2]=DASH_OUTPUT_USB;

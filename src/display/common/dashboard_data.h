@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#define DASH_THEME_MAX 6
 #define DASH_DATA_SIZE 18
 #define DASH_EVENT "vldash"
 #define DASH_PACKET_VERSION 2
@@ -66,6 +67,6 @@ static inline bool dash_output_valid(unsigned output,unsigned profile) {
         (output==DASH_OUTPUT_BLE?(profile>=1&&profile<=DASH_BLE_PROFILES):profile==0);
 }
 static inline bool dash_theme_packet_valid(const uint8_t*p,unsigned size){
- return p&&size==DASH_PACKET_SIZE&&p[0]==DASH_PACKET_VERSION&&p[1]<=1&&
+ return p&&size==DASH_PACKET_SIZE&&p[0]==DASH_PACKET_VERSION&&p[1]<=DASH_THEME_MAX&&
         dash_output_valid(p[2],p[3])&&dash_valid(p+DASH_PACKET_HEADER_SIZE,DASH_DATA_SIZE);
 }

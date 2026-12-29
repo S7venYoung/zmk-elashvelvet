@@ -8,7 +8,8 @@ int main(void) {
  assert(!dash_ack_valid(p,sizeof(p)-1));
  p[1]=2;assert(!dash_ack_valid(p,sizeof(p)));p[1]=1;
  p[3]=4;assert(!dash_ack_valid(p,sizeof(p)));p[3]=1;
- p[2]=2;assert(!dash_ack_valid(p,sizeof(p)));p[2]=0;
+ for(int id=0;id<=6;id++){p[2]=id;assert(dash_ack_valid(p,sizeof(p)));}
+ p[2]=7;assert(!dash_ack_valid(p,sizeof(p)));p[2]=0;
  assert(dash_ack_valid(p,sizeof(p))); /* Cat is valid, missing left is irrelevant. */
  return 0;
 }

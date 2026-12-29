@@ -8,6 +8,7 @@ s=(root/'src/display/dashboard_screen.c').read_text()
 callbacks=s[s.index('static uint8_t saved_theme='):s.index('static int on_event(')]
 program=r'''
 #include <assert.h>
+#include "dashboard_data.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -42,11 +43,13 @@ static int read_value(void *arg,void *out,size_t n){memcpy(out,arg,n);return (in
 ''' + callbacks + r'''
 int main(void){
  assert(!theme_known); /* No default cat before a theme is known. */
- uint8_t value=1;
+ uint8_t value;
+ for(value=2;value<=6;value++)assert(load_theme("theme",1,read_value,&value)==0&&theme==value);
+ value=1;
  assert(load_theme("theme",1,read_value,&value)==0);
  assert(theme_known&&theme==1); /* First frame restores the info suite. */
  save_theme(NULL);assert(writes==0);
- value=2;assert(load_theme("theme",1,read_value,&value)==-EINVAL);
+ value=7;assert(load_theme("theme",1,read_value,&value)==-EINVAL);
  assert(theme==1);
  assert(load_theme("theme",2,read_value,&value)==-EINVAL);
  theme=0;save_theme(NULL);assert(writes==1&&disk==0);
@@ -65,6 +68,6 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory() as d:
  p=Path(d);(p/'test.c').write_text(program)
- subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-I'+str(root/'src/display/common'),str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
 print('Theme cache: startup, validation, write deduplication, retry and concurrent update passed')

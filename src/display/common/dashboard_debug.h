@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #pragma once
+#include "dashboard_data.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -19,5 +20,5 @@ static inline void dash_ack_encode(uint8_t *p, unsigned side, unsigned theme,
     dash_debug_put32(p+4,received);dash_debug_put32(p+8,drawn);
 }
 static inline bool dash_ack_valid(const uint8_t *p, unsigned size) {
-    return p&&size==DASH_ACK_SIZE&&p[0]==1&&p[1]<2&&p[2]<2&&!(p[3]&~3u);
+    return p&&size==DASH_ACK_SIZE&&p[0]==1&&p[1]<2&&p[2]<=DASH_THEME_MAX&&!(p[3]&~3u);
 }
