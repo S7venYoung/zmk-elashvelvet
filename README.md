@@ -4,7 +4,7 @@
 
 > **ESB 链路没有加密、认证和防重放保护。** 不要输入密码，也不要使用含密码的宏。附近使用相同地址的键盘会互相串键。
 
-[特性](#特性) · [检查 Bootloader](#检查-bootloader) · [刷固件](#刷固件) · [自动切换](#自动切换) · [改键](#改键) · [资源占用](#资源占用) · [移植](#其他键盘怎么用) · [构建](#构建) · [文档](#文档)
+[更新日志](releases/velvet-hybrid-2026-12-29.md) · [特性](#特性) · [检查 Bootloader](#检查-bootloader) · [刷固件](#刷固件) · [自动切换](#自动切换) · [改键](#改键) · [资源占用](#资源占用) · [移植](#其他键盘怎么用) · [构建](#构建) · [文档](#文档)
 
 ## 特性
 
@@ -59,9 +59,9 @@
 
 ## 刷固件
 
-**已刷 `96befeb` 的左右手可以保留。** 要试用提前广播，只需给 Nano 刷入 [`7a53082` 接收器构建](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/52262266629) 中的 `velvet_nano_dongle.uf2`。无需重置、重新配对或重刷 Pad。此次改动保留 DYA 设置。
+**七套主题和双 Shift 快捷键需要配套的左右手与 Nano 固件。** 从本分支前一版升级无需重置、重新配对或重刷 Pad。详见[更新日志](releases/velvet-hybrid-2026-12-29.md)。
 
-首次安装可下载 [`96befeb` 左右手构建](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/52241558265) 和上面的 Nano 构建。登录 GitHub 后在各自的 Artifacts 区域下载并解压。需要 Pad 或产物已过期时，可在本分支[构建](#构建) `target=all`。**不要刷名称带 `DO-NOT-FLASH` 的内部产物。**
+登录 GitHub，下载 `3974bec` 的[左右手构建](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/52439616976)和 [Nano 构建](https://github.com/S7venYoung/zmk-elashvelvet/actions/runs/52439621459)，在各自的 Artifacts 区域选择下表对应的产物并解压。需要 Pad 或产物已过期时，可在本分支[构建](#构建) `target=all`。**不要刷名称带 `DO-NOT-FLASH` 的内部产物。**
 
 | 设备 | 产物 | 文件 |
 | --- | --- | --- |
