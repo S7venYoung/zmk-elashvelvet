@@ -27,6 +27,10 @@ BUILD_ASSERT(sizeof(DASH_ACK_EVENT)-1 <= CONFIG_ZMK_SPLIT_RELAY_EVENT_TYPE_NAME_
 BUILD_ASSERT(sizeof(CAT_LAYER_EVENT)-1 <= CONFIG_ZMK_SPLIT_RELAY_EVENT_TYPE_NAME_LEN,
              "CAT_LAYER_EVENT exceeds split relay event-name capacity");
 
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+extern bool velvet_web_draw(uint8_t *p,struct cat_status s,unsigned tick);
+extern bool velvet_web_available(void);
+#endif
 static uint8_t packed[PANEL_BYTES],gray[CAT_L8_BYTES] __aligned(4);
 static const lv_image_dsc_t source={.header={.magic=LV_IMAGE_HEADER_MAGIC,
  .cf=LV_COLOR_FORMAT_L8,.flags=LV_IMAGE_FLAGS_MODIFIABLE,.w=PANEL_W,.h=PANEL_H,.stride=PANEL_W},
@@ -230,6 +234,11 @@ static void refresh(lv_timer_t *timer){
    .connected=view.keyboard.connected,.battery_valid=view.keyboard.battery_valid,.battery=b,
    .layer_valid=view.keyboard.layer_valid,.layer=view.keyboard.layer,
   };
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+  if(selected==DASH_THEME_MAX){
+   if(!velvet_web_draw(packed,c,now/1000u))cat_render(packed,c);
+  } else
+#endif
   if(selected==0)cat_render(packed,c);
   else collection_render(packed,c,selected,now/1000u);
  }
@@ -262,6 +271,9 @@ static void publish_display_ack(struct k_work *work) {
  dash_ack_encode(event.data.relay_event.event_data,IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT)?0:1,
                  selected,connected,fresh,(uint32_t)atomic_get(&received_count),
                  (uint32_t)atomic_get(&drawn_count));
+#if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT)
+ if(velvet_web_available())event.data.relay_event.event_data[3]|=4u;
+#endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
  /* Diagnostic left only: preserve the ACK format, alternate with real draw count. */
  static unsigned diag_phase;

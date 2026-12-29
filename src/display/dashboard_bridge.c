@@ -104,6 +104,14 @@ static bool encode_debug(pb_ostream_t *stream,const pb_field_t *field,void *cons
         pb_encode_tag(stream,PB_WT_STRING,1)&&pb_encode_string(stream,debug_response,sizeof(debug_response));
 }
 static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+ if(req->payload.size>=11 && !memcmp(req->payload.bytes,"VT\1",3)){
+  extern void velvet_web_call(const uint8_t *,unsigned,uint8_t *);
+  memset(debug_response,0,sizeof(debug_response));
+  velvet_web_call(req->payload.bytes,req->payload.size,debug_response);
+  res->funcs.encode=encode_debug;res->arg=NULL;return true;
+ }
+#endif
  if(req->payload.size!=2||req->payload.bytes[0]!=8)return false;
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_WATCHDOG_FREEZE_DETECT)
  /* 08 03: separate snapshot, preserving wire formats 1 and 2. */
@@ -212,18 +220,40 @@ ZMK_LISTENER(velvet_dashboard_settings,on_settings);
 ZMK_SUBSCRIPTION(velvet_dashboard_settings,zmk_custom_setting_changed);
 static void send_snapshot(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(publish_work,send_snapshot);
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+extern bool velvet_web_available(void);
+int velvet_web_select(void) {
+    const struct zmk_custom_setting *setting=zmk_custom_setting_find("velvet_display","theme_set");
+    int rc=zmk_custom_setting_set_int32(setting,DASH_THEME_MAX,ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST);
+    if (!rc) k_work_reschedule(&publish_work,K_NO_WAIT);
+    return rc;
+}
+#endif
+static bool web_ready(void) {
+    k_spinlock_key_t key=k_spin_lock(&debug_lock);
+    bool ready=(acknowledgements[0][3]&4u)!=0;
+#if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
+    ready=ready && velvet_web_available();
+#else
+    ready=ready && (acknowledgements[1][3]&4u);
+#endif
+    k_spin_unlock(&debug_lock,key);
+    return ready;
+}
 /* Run settings I/O outside the key event path. Multiple taps may arrive
  * before the system workqueue gets to run. Keep every step, even then. */
 static atomic_t theme_steps;
 static void advance_theme(struct k_work *work) {
     ARG_UNUSED(work);
-    const unsigned steps = (unsigned)atomic_set(&theme_steps, 0) % (DASH_THEME_MAX + 1);
+    const unsigned count = (web_ready() ? DASH_THEME_MAX : DASH_BUILTIN_MAX) + 1;
+    const unsigned steps = (unsigned)atomic_set(&theme_steps, 0) % count;
     if (!steps) return;
     const struct zmk_custom_setting *setting = zmk_custom_setting_find("velvet_display", "theme_set");
     int32_t current = 0;
     if (zmk_custom_setting_get_int32(setting, &current) != 0) return;
     if (current < 0 || current > DASH_THEME_MAX) current = 0;
-    int32_t next = (current + steps) % (DASH_THEME_MAX + 1);
+    if ((unsigned)current >= count) current = count-1;
+    int32_t next = (current + steps) % count;
     if (zmk_custom_setting_set_int32(setting, next, ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST) == 0) {
         k_work_reschedule(&publish_work, K_NO_WAIT);
     }

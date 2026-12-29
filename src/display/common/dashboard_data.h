@@ -3,7 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
-#define DASH_THEME_MAX 6
+#define DASH_BUILTIN_MAX 6
+#define DASH_THEME_MAX 7
 #define DASH_DATA_SIZE 18
 #define DASH_EVENT "vldash"
 #define DASH_PACKET_VERSION 2

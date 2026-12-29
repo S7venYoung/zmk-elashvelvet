@@ -19,7 +19,7 @@ int main(int argc,char**argv){
  uint8_t theme_packet[DASH_PACKET_SIZE]={DASH_PACKET_VERSION,0,DASH_OUTPUT_USB,0};
  memcpy(theme_packet+DASH_PACKET_HEADER_SIZE,sample,sizeof(sample));
  assert(dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
- for(int id=0;id<=6;id++){
+ for(int id=0;id<=7;id++){
   theme_packet[1]=id;assert(dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
  }
  for(unsigned profile=1;profile<=5;profile++){
@@ -31,7 +31,7 @@ int main(int argc,char**argv){
  theme_packet[2]=DASH_OUTPUT_NONE;theme_packet[3]=0;assert(dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
  theme_packet[3]=1;assert(!dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
  theme_packet[2]=3;assert(!dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
- theme_packet[2]=DASH_OUTPUT_USB;theme_packet[3]=0;theme_packet[1]=7;assert(!dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
+ theme_packet[2]=DASH_OUTPUT_USB;theme_packet[3]=0;theme_packet[1]=8;assert(!dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
  theme_packet[1]=1;theme_packet[0]=1;assert(!dash_theme_packet_valid(theme_packet,sizeof(theme_packet)));
  assert(!dash_theme_packet_valid(NULL,DASH_PACKET_SIZE));assert(!dash_theme_packet_valid(theme_packet,3));
  uint8_t header_usb[PANEL_BYTES],header_ble[PANEL_BYTES],header_none[PANEL_BYTES];

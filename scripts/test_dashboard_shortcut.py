@@ -32,6 +32,8 @@ struct zmk_behavior_binding { int unused; };
 struct zmk_behavior_binding_event { int unused; };
 static struct zmk_custom_setting { int unused; } setting;
 static struct k_work { int unused; } publish_work;
+static bool ready;
+static bool web_ready(void){return ready;}
 static int32_t value;
 static int queued, published, writes, read_err, write_err;
 typedef unsigned atomic_t;
@@ -67,6 +69,8 @@ int main(void){
     write_err=-1; theme_pressed(NULL,e); run(); write_err=0;
     assert(value==1 && published==8 && writes==8);
     theme_pressed(NULL,e); run(); assert(value==2 && published==9 && writes==9);
+    ready=true;value=6;theme_pressed(NULL,e);run();assert(value==7);
+    theme_pressed(NULL,e);run();assert(value==0);
 }
 ''')
     binary = Path(tmp) / 'shortcut'

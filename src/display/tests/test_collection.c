@@ -14,7 +14,7 @@ static void draw(uint8_t *p, struct cat_status s, unsigned id, unsigned frame) {
 int main(int argc, char **argv) {
     (void)argv;
     uint8_t p[PANEL_BYTES], previous[PANEL_BYTES];
-    for (unsigned id = 2; id <= DASH_THEME_MAX; ++id) {
+    for (unsigned id = 2; id <= DASH_BUILTIN_MAX; ++id) {
         struct cat_status s = {.mode=CAT_NANO, .output=DASH_OUTPUT_BLE, .profile=1,
             .connected=true, .battery_valid=true, .layer_valid=true,
 #if defined(CONFIG_SHIELD_VELVET_LEFT)

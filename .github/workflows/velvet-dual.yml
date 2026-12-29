@@ -35,6 +35,8 @@ jobs:
       - name: Test Velvet policy and Pad compatibility
         run: |
           sh src/keymap_sync/tests/run.sh
+          cc -std=c11 -Wall -Wextra -Werror src/display/tests/test_web_theme.c -o /tmp/web-theme
+          /tmp/web-theme
           cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_policy.c -o /tmp/velvet-policy
           /tmp/velvet-policy
           cc -std=c11 -Wall -Wextra -Werror velvet/dual/tests/test_hybrid_sim.c -o /tmp/velvet-hybrid
