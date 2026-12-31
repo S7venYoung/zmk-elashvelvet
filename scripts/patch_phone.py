@@ -15,7 +15,7 @@ def patch(app, zephyr):
             raise RuntimeError(f'{path}: expected {count} instances of {old!r}, review dependency revision')
         changes[path] = text.replace(old, new)
 
-    # Reserve a transient SMP key while keeping the original profile indices.
+    # Reserve one persistent Link bond while keeping the original profile indices.
     edit(app / 'include/zmk/ble.h', 'CONFIG_BT_MAX_PAIRED', '(CONFIG_BT_MAX_PAIRED - 1)', 2)
     ble = app / 'src/ble.c'
     edit(ble, 'if (info.role != BT_CONN_ROLE_PERIPHERAL) {',

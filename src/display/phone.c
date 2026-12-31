@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MIT */
-/* On-demand, non-bonding LE management peripheral. Never changes output or
+/* On-demand LE management peripheral with one dedicated bond. Never changes output or
  * looks up a keyboard profile. The application worker is the only caller
  * allowed to wait for panel replies. */
 #include <zephyr/kernel.h>
@@ -15,6 +15,14 @@
 
 BUILD_ASSERT(CONFIG_BT_ID_MAX == 2);
 BUILD_ASSERT(IS_ENABLED(CONFIG_BT_BONDABLE_PER_CONNECTION));
+BUILD_ASSERT(IS_ENABLED(CONFIG_BT_SETTINGS));
+BUILD_ASSERT(!IS_ENABLED(CONFIG_BT_KEYS_OVERWRITE_OLDEST));
+static bool enrolled;
+static int64_t forget_until;
+static void mark_enrolled(const struct bt_bond_info *bond, void *data) {
+    ARG_UNUSED(bond);
+    *(bool *)data = true;
+}
 #define WINDOW_MS 60000U
 static struct bt_le_ext_adv *advertiser;
 static struct k_spinlock lock;
@@ -37,7 +45,9 @@ static bool live(void) {
 }
 bool velvet_phone_pairing(struct bt_conn *conn) {
     k_spinlock_key_t key = k_spin_lock(&lock);
-    bool allowed = conn == peer && live();
+    /* Pairing creates new keys. A bonded phone resumes encryption using
+     * its existing LTK without passing through this callback. */
+    bool allowed = conn == peer && live() && !enrolled;
     k_spin_unlock(&lock, key);
     return allowed;
 }
@@ -70,6 +80,19 @@ static void open_link(struct k_work *work) {
         return;
     }
     k_spin_unlock(&lock, key);
+    atomic_val_t request = atomic_set(&grant_request, 0);
+    if (request == 2) {
+        /* Two separate long holds. Never unpair the default HID identity. */
+        int64_t now = k_uptime_get();
+        if (now >= forget_until) {
+            forget_until = now + 30000;
+            return;
+        }
+        forget_until = 0;
+        (void)bt_unpair(VELVET_LINK_ID, NULL);
+        return;
+    }
+    forget_until = 0;
     if (!advertiser) {
         size_t count = 0;
         bt_id_get(NULL, &count);
@@ -81,6 +104,8 @@ static void open_link(struct k_work *work) {
         };
         if (bt_le_ext_adv_create(&param, NULL, &advertiser)) return;
     }
+    bool has_phone = false;
+    bt_foreach_bond(VELVET_LINK_ID, mark_enrolled, &has_phone);
     const struct bt_data ad[] = {
         BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
         BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_LINK_UUID(0)),
@@ -92,7 +117,8 @@ static void open_link(struct k_work *work) {
     key = k_spin_lock(&lock);
     closing = false;
     offered = true;
-    stats_granted=atomic_set(&grant_request,0)!=0;
+    enrolled = has_phone;
+    stats_granted = request == 1;
     last = k_uptime_get_32();
     k_spin_unlock(&lock, key);
     if (bt_le_ext_adv_start(advertiser, BT_LE_EXT_ADV_START_DEFAULT)) {
@@ -104,8 +130,8 @@ static void open_link(struct k_work *work) {
     k_work_reschedule(&timeout_work, K_MSEC(WINDOW_MS));
 }
 static K_WORK_DEFINE(open_work, open_link);
-void velvet_phone_open(bool stats) {
-    atomic_set(&grant_request,stats);
+void velvet_phone_open(uint32_t held_ms) {
+    atomic_set(&grant_request, held_ms >= 10000 ? 2 : held_ms >= 4000 ? 1 : 0);
     k_work_submit(&open_work);
 }
 bool velvet_usage_live(uint32_t session){
@@ -119,7 +145,7 @@ static void connected(struct bt_conn *conn, uint8_t err) {
     struct bt_conn_info info;
     if (err || bt_conn_get_info(conn, &info) || info.id != VELVET_LINK_ID ||
         info.role != BT_CONN_ROLE_PERIPHERAL) return;
-    int rc = bt_conn_set_bondable(conn, false);
+    int rc = bt_conn_set_bondable(conn, true);
     k_spinlock_key_t key = k_spin_lock(&lock);
     bool accept = !rc && offered && !peer && live();
     offered = false;
@@ -180,7 +206,9 @@ static ssize_t read_reply(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                           uint16_t len, uint16_t offset) {
     uint8_t snapshot[VLINK_SIZE];
     k_spinlock_key_t key = k_spin_lock(&lock);
-    bool allowed = conn == peer && live();
+    /* Pairing creates new keys. A bonded phone resumes encryption using
+     * its existing LTK without passing through this callback. */
+    bool allowed = conn == peer && live() && !enrolled;
     if (allowed) memcpy(snapshot, reply, sizeof(reply));
     k_spin_unlock(&lock, key);
     if (!allowed) return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);

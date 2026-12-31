@@ -289,8 +289,8 @@ static int theme_released(struct zmk_behavior_binding *binding, struct zmk_behav
     ARG_UNUSED(binding);
     ARG_UNUSED(event);
     if (k_uptime_get_32() - theme_started >= 2000U) {
-        extern void velvet_phone_open(bool stats);
-        velvet_phone_open(k_uptime_get_32()-theme_started>=4000U);
+        extern void velvet_phone_open(uint32_t held_ms);
+        velvet_phone_open(k_uptime_get_32()-theme_started);
     } else {
         atomic_inc(&theme_steps);
         k_work_submit(&advance_theme_work);

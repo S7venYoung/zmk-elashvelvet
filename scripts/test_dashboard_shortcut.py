@@ -43,7 +43,8 @@ static unsigned atomic_set(atomic_t *p, unsigned v){ unsigned old=*p; *p=v; retu
 static uint32_t now;
 static int openings;
 uint32_t k_uptime_get_32(void){return now;}
-void velvet_phone_open(bool stats){(void)stats;openings++;}
+static uint32_t held;
+void velvet_phone_open(uint32_t ms){held=ms;openings++;}
 #define k_work_submit(w) do { assert((w)==&advance_theme_work); queued=1; } while(0)
 static void k_work_reschedule(struct k_work *w, int t){ assert(w==&publish_work && !t); published++; }
 static const struct zmk_custom_setting *zmk_custom_setting_find(const char *id, const char *key){
@@ -76,7 +77,9 @@ int main(void){
     ready=true;value=6;theme_pressed(NULL,e);theme_released(NULL,e);run();assert(value==7);
     theme_pressed(NULL,e);theme_released(NULL,e);run();assert(value==0);
     now=UINT32_MAX-50; theme_pressed(NULL,e);now+=2000;theme_released(NULL,e);
-    assert(openings==1 && !queued && value==0);
+    assert(openings==1 && held==2000 && !queued && value==0);
+    theme_pressed(NULL,e);now+=4000;theme_released(NULL,e);assert(held==4000);
+    theme_pressed(NULL,e);now+=10000;theme_released(NULL,e);assert(held==10000);
 }
 ''')
     binary = Path(tmp) / 'shortcut'
