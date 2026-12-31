@@ -68,7 +68,7 @@ async function ensureInit() {
 function formatError(e) {
   const msg = e?.message || String(e);
   if (/encrypt|auth|pair|bond|removed/i.test(msg)) {
-    return '需要重新配对 · 长按双 Shift 4 秒后点「重新选择」';
+    return '需要重新配对（' + msg + '）· 长按双 Shift 4 秒后点「重新选择」';
   }
   return '连接失败 · ' + msg;
 }
