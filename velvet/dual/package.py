@@ -36,7 +36,7 @@ def emit(path,start,data):
             f.write(data[i*256:(i+1)*256]);f.write(bytes(220));f.write(struct.pack('<I',0x0ab16f30))
 
 def package(selector,a_path,b_path,out):
-    a=read_uf2(a_path,LAYOUT['SLOT_A_START'],LAYOUT['SLOT_A_LIMIT']-0x2000)
+    a=read_uf2(a_path,LAYOUT['SLOT_A_START'],LAYOUT['SLOT_A_LIMIT']-0x4000)
     b=read_uf2(b_path,LAYOUT['SLOT_B_START'],LAYOUT['SLOT_B_LIMIT'])
     boot=Path(selector).read_bytes();start=LAYOUT['SELECTOR_START'];meta=LAYOUT['SELECTOR_META']
     if not 8<=len(boot)<=meta-start:raise ValueError('Selector overlaps descriptor table')
@@ -53,7 +53,7 @@ def package(selector,a_path,b_path,out):
     read_uf2(out,start,LAYOUT['SLOT_B_LIMIT'])
     Path(out).with_suffix('.json').write_text(json.dumps({'images':descriptors,'default':'dongle','hardware_tested':False,'settings_included':False,'bootloader_included':False},indent=2))
 def package_left(selector,a_path,b_path,out):
-    a_start,a_limit,b_start,b_limit=0x27000,0x89000,0x8b000,0xe7000
+    a_start,a_limit,b_start,b_limit=0x27000,0x87000,0x8b000,0xe7000
     a=read_uf2(a_path,a_start,a_limit)
     b=read_uf2(b_path,b_start,b_limit)
     boot=Path(selector).read_bytes();start=LAYOUT['SELECTOR_START'];meta=LAYOUT['SELECTOR_META']

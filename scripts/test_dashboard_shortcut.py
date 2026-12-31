@@ -43,7 +43,7 @@ static unsigned atomic_set(atomic_t *p, unsigned v){ unsigned old=*p; *p=v; retu
 static uint32_t now;
 static int openings;
 uint32_t k_uptime_get_32(void){return now;}
-void velvet_phone_open(void){openings++;}
+void velvet_phone_open(bool stats){(void)stats;openings++;}
 #define k_work_submit(w) do { assert((w)==&advance_theme_work); queued=1; } while(0)
 static void k_work_reschedule(struct k_work *w, int t){ assert(w==&publish_work && !t); published++; }
 static const struct zmk_custom_setting *zmk_custom_setting_find(const char *id, const char *key){

@@ -64,7 +64,7 @@ def collect(mode, build, output, variant=None):
         if expected not in cfg:
             raise ValueError(f"{artifact}: missing actual setting {expected}")
     if mode in ("left", "dongle"):
-        limit -= 0x2000  # Two pages for the web theme
+        limit -= 0x4000  # Two usage and two web theme pages
     data = read_uf2(src / "zmk.uf2", start, limit)
     if mode != "left":
         # Runtime BUILD_ASSERT also checks these; verify the built DTS as evidence.

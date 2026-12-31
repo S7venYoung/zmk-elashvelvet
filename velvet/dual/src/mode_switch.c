@@ -96,6 +96,8 @@ static void notify_left(struct k_work *work) {
         if (k_work_reschedule(&notify_work, K_MSEC(VELVET_NANO_INTERVAL_MS)) >= 0) return;
     }
     zmk_endpoint_clear_reports();
+    extern void velvet_save_usage(bool);
+    velvet_save_usage(true);
     sys_reboot(SYS_REBOOT_COLD);
 }
 #endif
@@ -127,6 +129,8 @@ static void perform_action(struct k_work *work) {
     }
     zmk_endpoint_clear_reports();
 #endif
+    extern void velvet_save_usage(bool);
+    velvet_save_usage(true);
     sys_reboot(SYS_REBOOT_COLD);
 }
 K_WORK_DELAYABLE_DEFINE(action_work, perform_action);

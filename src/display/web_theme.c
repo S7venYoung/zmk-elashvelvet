@@ -8,6 +8,7 @@
 #include <zmk/split/peripheral.h>
 #include "themes/web_render.h"
 #include "web_transfer.h"
+#include "common/usage.h"
 #include "../../velvet/dual/left_layout.h"
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT)
 #define VT_SIDE 0
@@ -127,6 +128,12 @@ static void panel_worker(void *a,void *b,void *c) {
 #endif
         if (!k_msgq_get(&panel_requests,&r,wait)) {
             uint8_t out[VT_REPLY]={0}; memcpy(out,r.data,VT_HEADER);
+            if(r.data[3]==US_OP && r.size==US_REQ){
+                extern bool velvet_usage_piece(const uint8_t *,uint8_t *);
+                memcpy(out,r.data+5,4);
+                if(velvet_usage_piece(r.data,out+4))velvet_web_reply(out);
+                continue;
+            }
             if (!velvet_web_idle(r.data[3]==VT_COMMIT?VT_SAVE_IDLE_MS:VT_IDLE_MS)) out[11]=VT_BUSY;
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
             else if (r.data[3]==VT_SELECT && r.size==VT_HEADER && active &&

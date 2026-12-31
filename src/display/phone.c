@@ -10,6 +10,8 @@
 #include "web_transfer.h"
 #include "common/phone_uuid.h"
 #include "common/phone_frame.h"
+#include "common/usage.h"
+#include <zephyr/sys/byteorder.h>
 
 BUILD_ASSERT(CONFIG_BT_ID_MAX == 2);
 BUILD_ASSERT(IS_ENABLED(CONFIG_BT_BONDABLE_PER_CONNECTION));
@@ -17,7 +19,10 @@ BUILD_ASSERT(IS_ENABLED(CONFIG_BT_BONDABLE_PER_CONNECTION));
 static struct bt_le_ext_adv *advertiser;
 static struct k_spinlock lock;
 static struct bt_conn *peer;
-static bool offered, busy, closing;
+static bool offered, busy, closing, stats_granted;
+static atomic_t grant_request;
+static uint8_t stats_reply[256];
+static unsigned stats_len;
 static uint32_t epoch, last;
 static struct vlink_rx rx;
 static uint8_t reply[VLINK_SIZE];
@@ -87,6 +92,7 @@ static void open_link(struct k_work *work) {
     key = k_spin_lock(&lock);
     closing = false;
     offered = true;
+    stats_granted=atomic_set(&grant_request,0)!=0;
     last = k_uptime_get_32();
     k_spin_unlock(&lock, key);
     if (bt_le_ext_adv_start(advertiser, BT_LE_EXT_ADV_START_DEFAULT)) {
@@ -98,7 +104,16 @@ static void open_link(struct k_work *work) {
     k_work_reschedule(&timeout_work, K_MSEC(WINDOW_MS));
 }
 static K_WORK_DEFINE(open_work, open_link);
-void velvet_phone_open(void) { k_work_submit(&open_work); }
+void velvet_phone_open(bool stats) {
+    atomic_set(&grant_request,stats);
+    k_work_submit(&open_work);
+}
+bool velvet_usage_live(uint32_t session){
+    k_spinlock_key_t key=k_spin_lock(&lock);
+    bool ok=peer && epoch==session && stats_granted && live();
+    k_spin_unlock(&lock,key);
+    return ok;
+}
 
 static void connected(struct bt_conn *conn, uint8_t err) {
     struct bt_conn_info info;
@@ -113,6 +128,7 @@ static void connected(struct bt_conn *conn, uint8_t err) {
         peer = bt_conn_ref(conn);
         if (++epoch == 0) ++epoch;
         rx.size = 0;
+        stats_len=0;
         memset(reply, 0, sizeof(reply));
     }
     k_spin_unlock(&lock, key);
@@ -125,6 +141,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason) {
     if (ours) {
         peer = NULL;
         rx.size = 0;
+        stats_len=0;
         memset(reply, 0, sizeof(reply));
     }
     k_spin_unlock(&lock, key);
@@ -137,13 +154,21 @@ static void process(void *a, void *b, void *c) {
     struct request req;
     for (;;) {
         k_msgq_get(&velvet_link_requests, &req, K_FOREVER);
-        uint8_t result[VLINK_SIZE] = {0};
+        static uint8_t result[256];
+        memset(result,0,sizeof(result));
         k_spinlock_key_t key = k_spin_lock(&lock);
         bool valid = peer && req.epoch == epoch && live();
         k_spin_unlock(&lock, key);
-        if (valid) velvet_web_phone_call(req.data, req.len, result, req.epoch);
+        unsigned size=0;
+        if(valid&&req.len==9){
+            extern unsigned velvet_usage_call(const uint8_t *,uint8_t *,uint32_t);
+            size=velvet_usage_call(req.data,result,req.epoch);
+        }else if (valid) velvet_web_phone_call(req.data, req.len, result, req.epoch);
         key = k_spin_lock(&lock);
-        if (peer && req.epoch == epoch && live()) memcpy(reply, result, sizeof(reply));
+        if (peer && req.epoch == epoch && live()){
+            if(size){memcpy(stats_reply,result,size);stats_len=size;}
+            else memcpy(reply,result,sizeof(reply));
+        }
         busy = false;
         k_spin_unlock(&lock, key);
     }
@@ -190,9 +215,58 @@ static ssize_t write_request(struct bt_conn *conn, const struct bt_gatt_attr *at
     }
     return len;
 }
+/* A GATT callback may run on the same Bluetooth thread that must receive
+ * the left hand's reply. Never wait for the relay here. A 12-byte pending
+ * reply is shorter than the smallest ATT Read payload. */
+static ssize_t read_stats(struct bt_conn *conn,const struct bt_gatt_attr *attr,
+                          void *buf,uint16_t len,uint16_t offset){
+    ARG_UNUSED(attr);
+    k_spinlock_key_t key=k_spin_lock(&lock);
+    ssize_t n=BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
+    if(conn==peer&&live()&&stats_len){
+        if(offset>stats_len)n=BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+        else {
+            n=MIN(len,stats_len-offset);
+            memcpy(buf,stats_reply+offset,n);
+            last=k_uptime_get_32();
+        }
+    }
+    k_spin_unlock(&lock,key);
+    return n;
+}
+static ssize_t write_stats(struct bt_conn *conn,const struct bt_gatt_attr *attr,
+                          const void *buf,uint16_t len,uint16_t offset,uint8_t flags){
+    ARG_UNUSED(attr);
+    const uint8_t *p=buf;
+    if(offset||flags||len!=9||p[0]!=1||!us_clock_ok(sys_get_le16(p+3),sys_get_le32(p+5)))
+        return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    struct request req={.len=9};
+    k_spinlock_key_t key=k_spin_lock(&lock);
+    if(conn!=peer||!live()||busy){
+        k_spin_unlock(&lock,key);
+        return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
+    }
+    memset(stats_reply,0,12);memcpy(stats_reply,p,3);stats_len=12;
+    bool enqueue=stats_granted;
+    stats_reply[3]=enqueue?US_PENDING:1;
+    if(enqueue){
+        req.epoch=epoch;
+        memcpy(req.data,p,9);
+        busy=true;last=k_uptime_get_32();
+    }
+    k_spin_unlock(&lock,key);
+    if(enqueue&&k_msgq_put(&velvet_link_requests,&req,K_NO_WAIT)){
+        key=k_spin_lock(&lock);busy=false;stats_len=0;k_spin_unlock(&lock,key);
+        return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+    }
+    return len;
+}
 /* Keep the existing keyboard services first so their handles remain stable. */
 BT_GATT_SERVICE_DEFINE(zz_velvet_phone,
     BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_128(VELVET_LINK_UUID(0))),
     BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(VELVET_LINK_UUID(1)),
         BT_GATT_CHRC_WRITE | BT_GATT_CHRC_READ,
-        BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT, read_reply, write_request, NULL));
+        BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT, read_reply, write_request, NULL),
+    BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(VELVET_LINK_UUID(2)),
+        BT_GATT_CHRC_WRITE | BT_GATT_CHRC_READ,
+        BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT, read_stats, write_stats, NULL));

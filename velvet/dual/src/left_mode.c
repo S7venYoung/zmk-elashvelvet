@@ -50,6 +50,8 @@ int velvet_left_reboot_to(unsigned mode) {
     if (err) return err;
     err = flash_read(flash, at, old, sizeof(old));
     if (err || memcmp(old, record, sizeof(old))) return err ? err : -EIO;
+    extern void velvet_save_usage(bool);
+    velvet_save_usage(true);
     sys_reboot(SYS_REBOOT_COLD);
     return 0;
 }

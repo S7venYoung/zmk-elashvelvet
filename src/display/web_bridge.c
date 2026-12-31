@@ -5,6 +5,7 @@
 #include <zmk/usb.h>
 #include <zmk/endpoints.h>
 #include "web_transfer.h"
+#include "common/usage.h"
 static K_SEM_DEFINE(reply_ready,0,1);
 static struct k_spinlock reply_lock;
 static uint8_t expected[VT_HEADER], answer[VT_REPLY];
@@ -13,7 +14,7 @@ static uint32_t saved_crc[2], last_send;
 static bool sent;
 void velvet_web_reply(const uint8_t *p) {
     k_spinlock_key_t key=k_spin_lock(&reply_lock);
-    if (waiting && !memcmp(p,expected,VT_HEADER)) {
+    if (waiting && (expected[3]==US_OP ? !memcmp(p,expected+5,4) : !memcmp(p,expected,VT_HEADER))) {
         memcpy(answer,p,VT_REPLY); waiting=false;
         k_sem_give(&reply_ready);
     }
@@ -24,9 +25,9 @@ static int receive_reply(const zmk_event_t *eh) {
     if (!e || !e->event_name || strcmp(e->event_name,VT_ACK) || e->event_data_size!=VT_REPLY)
         return ZMK_EV_EVENT_BUBBLE;
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE)
-    if (e->source>1 || e->event_data[4]!=e->source) return ZMK_EV_EVENT_HANDLED;
+    if (e->source>1 || (e->event_data[0]==0xa7?(e->event_data[1]&1):e->event_data[4])!=e->source) return ZMK_EV_EVENT_HANDLED;
 #else
-    if (e->source!=0 || e->event_data[4]!=0) return ZMK_EV_EVENT_HANDLED;
+    if (e->source!=0 || (e->event_data[0]==0xa7?(e->event_data[1]&1):e->event_data[4])!=0) return ZMK_EV_EVENT_HANDLED;
 #endif
     velvet_web_reply(e->event_data);
     return ZMK_EV_EVENT_HANDLED;
@@ -123,3 +124,5 @@ void velvet_web_call(const uint8_t *p,unsigned len,uint8_t *out) {
 void velvet_web_phone_call(const uint8_t *p,unsigned len,uint8_t *out,uint32_t session) {
     if (session) call(p,len,out,session);
 }
+
+#include "usage_bridge.inc"

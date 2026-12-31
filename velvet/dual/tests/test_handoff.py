@@ -40,6 +40,7 @@ static bool hold_next;
 static int k_work_reschedule(struct k_work *w, unsigned delay) { w->due = now + delay; return 1; }
 static void k_work_schedule(struct k_work *w, unsigned delay) { if (!w->due) k_work_reschedule(w, delay); }
 static void run(struct k_work *w) { assert(w->due); now = w->due; w->due = 0; w->run(w); }
+void velvet_save_usage(bool force){(void)force;}
 #define sys_reboot(x) (reboot = now)
 #define zmk_endpoint_clear_reports() ((void)0)
 #define bootmode_set(x) 0
