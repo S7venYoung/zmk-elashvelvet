@@ -1,7 +1,7 @@
 name: Velvet Link mobile
 on:
   push:
-    branches: [codex/velvet-mobile]
+    branches: [codex/velvet-ios-intel]
     paths: ['mobile/**', '.github/workflows/velvet-mobile.yml']
   workflow_dispatch:
 permissions:
@@ -12,10 +12,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: android
-            os: ubuntu-24.04
           - platform: ios
-            os: xcode-27
+            os: macos-26-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -32,6 +30,8 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
           npm ci
           npm run bundle
           npx cap add ${{ matrix.platform }}
