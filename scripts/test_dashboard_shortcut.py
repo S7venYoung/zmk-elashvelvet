@@ -40,6 +40,10 @@ typedef unsigned atomic_t;
 static unsigned atomic_set(atomic_t *p, unsigned v){ unsigned old=*p; *p=v; return old; }
 #define atomic_inc(p) (++*(p))
 #define K_WORK_DEFINE(name, cb) struct k_work name
+static uint32_t now;
+static int openings;
+uint32_t k_uptime_get_32(void){return now;}
+void velvet_phone_open(void){openings++;}
 #define k_work_submit(w) do { assert((w)==&advance_theme_work); queued=1; } while(0)
 static void k_work_reschedule(struct k_work *w, int t){ assert(w==&publish_work && !t); published++; }
 static const struct zmk_custom_setting *zmk_custom_setting_find(const char *id, const char *key){
@@ -58,19 +62,21 @@ static void run(void){assert(queued); queued=0; advance_theme(NULL);}
 int main(void){
     struct zmk_behavior_binding_event e={0};
     for(int i=1;i<=7;i++){
-        assert(theme_pressed(NULL,e)==0); assert(writes==i-1); run();
+        assert(theme_pressed(NULL,e)==0); assert(writes==i-1 && !queued); theme_released(NULL,e); run();
         assert(value==i%7 && writes==i && published==i);
-        assert(theme_released(NULL,e)==0 && !queued);
+        assert(!queued && !openings);
     }
     value=5; /* DYA changed the current theme. */
     for(int i=0;i<3;i++){theme_pressed(NULL,e); theme_released(NULL,e);}
     run(); assert(value==1 && published==8 && writes==8);
-    read_err=-1; theme_pressed(NULL,e); run(); read_err=0;
-    write_err=-1; theme_pressed(NULL,e); run(); write_err=0;
+    read_err=-1; theme_pressed(NULL,e); theme_released(NULL,e); run(); read_err=0;
+    write_err=-1; theme_pressed(NULL,e); theme_released(NULL,e); run(); write_err=0;
     assert(value==1 && published==8 && writes==8);
-    theme_pressed(NULL,e); run(); assert(value==2 && published==9 && writes==9);
-    ready=true;value=6;theme_pressed(NULL,e);run();assert(value==7);
-    theme_pressed(NULL,e);run();assert(value==0);
+    theme_pressed(NULL,e); theme_released(NULL,e); run(); assert(value==2 && published==9 && writes==9);
+    ready=true;value=6;theme_pressed(NULL,e);theme_released(NULL,e);run();assert(value==7);
+    theme_pressed(NULL,e);theme_released(NULL,e);run();assert(value==0);
+    now=UINT32_MAX-50; theme_pressed(NULL,e);now+=2000;theme_released(NULL,e);
+    assert(openings==1 && !queued && value==0);
 }
 ''')
     binary = Path(tmp) / 'shortcut'

@@ -1,0 +1,198 @@
+/* SPDX-License-Identifier: MIT */
+/* On-demand, non-bonding LE management peripheral. Never changes output or
+ * looks up a keyboard profile. The application worker is the only caller
+ * allowed to wait for panel replies. */
+#include <zephyr/kernel.h>
+#include <zephyr/bluetooth/bluetooth.h>
+#include <zephyr/bluetooth/conn.h>
+#include <zephyr/bluetooth/gatt.h>
+#include <zephyr/bluetooth/hci.h>
+#include "web_transfer.h"
+#include "common/phone_uuid.h"
+#include "common/phone_frame.h"
+
+BUILD_ASSERT(CONFIG_BT_ID_MAX == 2);
+BUILD_ASSERT(IS_ENABLED(CONFIG_BT_BONDABLE_PER_CONNECTION));
+#define WINDOW_MS 60000U
+static struct bt_le_ext_adv *advertiser;
+static struct k_spinlock lock;
+static struct bt_conn *peer;
+static bool offered, busy, closing;
+static uint32_t epoch, last;
+static struct vlink_rx rx;
+static uint8_t reply[VLINK_SIZE];
+struct request {
+    uint32_t epoch;
+    uint8_t len, data[VT_HEADER + VT_CHUNK];
+};
+K_MSGQ_DEFINE(velvet_link_requests, sizeof(struct request), 1, 4);
+
+static bool live(void) {
+    return !closing && (uint32_t)(k_uptime_get_32() - last) < WINDOW_MS;
+}
+bool velvet_phone_pairing(struct bt_conn *conn) {
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool allowed = conn == peer && live();
+    k_spin_unlock(&lock, key);
+    return allowed;
+}
+static void expire(struct k_work *work) {
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    uint32_t age = k_uptime_get_32() - last;
+    if (age < WINDOW_MS) {
+        k_spin_unlock(&lock, key);
+        k_work_reschedule(k_work_delayable_from_work(work), K_MSEC(WINDOW_MS - age));
+        return;
+    }
+    bool stop = offered;
+    offered = false;
+    closing = true;
+    struct bt_conn *c = peer ? bt_conn_ref(peer) : NULL;
+    k_spin_unlock(&lock, key);
+    if (stop && advertiser) bt_le_ext_adv_stop(advertiser);
+    if (c) {
+        bt_conn_disconnect(c, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+        bt_conn_unref(c);
+    }
+}
+static K_WORK_DELAYABLE_DEFINE(timeout_work, expire);
+
+static void open_link(struct k_work *work) {
+    ARG_UNUSED(work);
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    if (peer || offered || busy) {
+        k_spin_unlock(&lock, key);
+        return;
+    }
+    k_spin_unlock(&lock, key);
+    if (!advertiser) {
+        size_t count = 0;
+        bt_id_get(NULL, &count);
+        if (count < 2 && bt_id_create(NULL, NULL) != VELVET_LINK_ID) return;
+        const struct bt_le_adv_param param = {
+            .id = VELVET_LINK_ID,
+            .options = BT_LE_ADV_OPT_CONN | BT_LE_ADV_OPT_USE_IDENTITY,
+            .interval_min = 160, .interval_max = 192,
+        };
+        if (bt_le_ext_adv_create(&param, NULL, &advertiser)) return;
+    }
+    static const struct bt_data ad[] = {
+        BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
+        BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_LINK_UUID(0)),
+    };
+    static const struct bt_data scan[] = {
+        BT_DATA(BT_DATA_NAME_COMPLETE, VELVET_LINK_NAME, sizeof(VELVET_LINK_NAME)-1),
+    };
+    if (bt_le_ext_adv_set_data(advertiser, ad, ARRAY_SIZE(ad), scan, ARRAY_SIZE(scan))) return;
+    key = k_spin_lock(&lock);
+    closing = false;
+    offered = true;
+    last = k_uptime_get_32();
+    k_spin_unlock(&lock, key);
+    if (bt_le_ext_adv_start(advertiser, BT_LE_EXT_ADV_START_DEFAULT)) {
+        key = k_spin_lock(&lock);
+        offered = false;
+        k_spin_unlock(&lock, key);
+        return;
+    }
+    k_work_reschedule(&timeout_work, K_MSEC(WINDOW_MS));
+}
+static K_WORK_DEFINE(open_work, open_link);
+void velvet_phone_open(void) { k_work_submit(&open_work); }
+
+static void connected(struct bt_conn *conn, uint8_t err) {
+    struct bt_conn_info info;
+    if (err || bt_conn_get_info(conn, &info) || info.id != VELVET_LINK_ID ||
+        info.role != BT_CONN_ROLE_PERIPHERAL) return;
+    int rc = bt_conn_set_bondable(conn, false);
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool accept = !rc && offered && !peer && live();
+    offered = false;
+    if (accept) {
+        last = k_uptime_get_32();
+        peer = bt_conn_ref(conn);
+        if (++epoch == 0) ++epoch;
+        rx.size = 0;
+        memset(reply, 0, sizeof(reply));
+    }
+    k_spin_unlock(&lock, key);
+    if (!accept) bt_conn_disconnect(conn, BT_HCI_ERR_REMOTE_USER_TERM_CONN);
+}
+static void disconnected(struct bt_conn *conn, uint8_t reason) {
+    ARG_UNUSED(reason);
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool ours = conn == peer;
+    if (ours) {
+        peer = NULL;
+        rx.size = 0;
+        memset(reply, 0, sizeof(reply));
+    }
+    k_spin_unlock(&lock, key);
+    if (ours) bt_conn_unref(conn);
+}
+BT_CONN_CB_DEFINE(velvet_link_callbacks) = {.connected=connected, .disconnected=disconnected};
+
+static void process(void *a, void *b, void *c) {
+    ARG_UNUSED(a); ARG_UNUSED(b); ARG_UNUSED(c);
+    struct request req;
+    for (;;) {
+        k_msgq_get(&velvet_link_requests, &req, K_FOREVER);
+        uint8_t result[VLINK_SIZE] = {0};
+        k_spinlock_key_t key = k_spin_lock(&lock);
+        bool valid = peer && req.epoch == epoch && live();
+        k_spin_unlock(&lock, key);
+        if (valid) velvet_web_phone_call(req.data, req.len, result, req.epoch);
+        key = k_spin_lock(&lock);
+        if (peer && req.epoch == epoch && live()) memcpy(reply, result, sizeof(reply));
+        busy = false;
+        k_spin_unlock(&lock, key);
+    }
+}
+K_THREAD_DEFINE(velvet_link_worker, 2304, process, NULL, NULL, NULL,
+                K_PRIO_PREEMPT(CONFIG_NUM_PREEMPT_PRIORITIES-1), 0, 0);
+
+static ssize_t read_reply(struct bt_conn *conn, const struct bt_gatt_attr *attr, void *buf,
+                          uint16_t len, uint16_t offset) {
+    uint8_t snapshot[VLINK_SIZE];
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool allowed = conn == peer && live();
+    if (allowed) memcpy(snapshot, reply, sizeof(reply));
+    k_spin_unlock(&lock, key);
+    if (!allowed) return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, snapshot, sizeof(snapshot));
+}
+static ssize_t write_request(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                             const void *buf, uint16_t len, uint16_t offset, uint8_t flags) {
+    ARG_UNUSED(attr);
+    if (offset || flags) return BT_GATT_ERR(BT_ATT_ERR_NOT_SUPPORTED);
+    struct request req = {0};
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    if (conn != peer || !live() || busy) {
+        k_spin_unlock(&lock, key);
+        return BT_GATT_ERR(BT_ATT_ERR_AUTHORIZATION);
+    }
+    int n = vlink_feed(&rx, buf, len);
+    memset(reply, 0, sizeof(reply));
+    if (n > 0) {
+        busy = true;
+        req.epoch = epoch;
+        req.len = n;
+        memcpy(req.data, rx.buf, n);
+        last = k_uptime_get_32();
+    }
+    k_spin_unlock(&lock, key);
+    if (n < 0) return BT_GATT_ERR(BT_ATT_ERR_INVALID_ATTRIBUTE_LEN);
+    if (n && k_msgq_put(&velvet_link_requests, &req, K_NO_WAIT)) {
+        key = k_spin_lock(&lock);
+        busy = false;
+        k_spin_unlock(&lock, key);
+        return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
+    }
+    return len;
+}
+/* Keep the existing keyboard services first so their handles remain stable. */
+BT_GATT_SERVICE_DEFINE(zz_velvet_phone,
+    BT_GATT_PRIMARY_SERVICE(BT_UUID_DECLARE_128(VELVET_LINK_UUID(0))),
+    BT_GATT_CHARACTERISTIC(BT_UUID_DECLARE_128(VELVET_LINK_UUID(1)),
+        BT_GATT_CHRC_WRITE | BT_GATT_CHRC_READ,
+        BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT, read_reply, write_request, NULL));

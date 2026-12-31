@@ -14,8 +14,9 @@
 #define VT_MAGIC 0x31545756u
 #define VT_EVENT "vt1"
 #define VT_ACK "vta"
-enum vt_command { VT_INFO, VT_BEGIN, VT_DATA, VT_CHECK, VT_COMMIT, VT_SELECT };
-enum vt_result { VT_OK, VT_INVALID, VT_SEQUENCE, VT_CORRUPT, VT_STORAGE, VT_LINK, VT_USB, VT_SETTING, VT_BUSY };
+/* VT_PICK is handled by the host only. Never forward it to either panel. */
+enum vt_command { VT_INFO, VT_BEGIN, VT_DATA, VT_CHECK, VT_COMMIT, VT_SELECT, VT_PICK };
+enum vt_result { VT_OK, VT_INVALID, VT_SEQUENCE, VT_CORRUPT, VT_STORAGE, VT_LINK, VT_TRANSPORT, VT_SETTING, VT_BUSY, VT_MISSING };
 struct vt_record {
     uint32_t magic, generation, size, crc;
     uint8_t data[VT_MAX];

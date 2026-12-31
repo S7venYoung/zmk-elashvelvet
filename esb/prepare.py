@@ -89,7 +89,7 @@ def install(mode):
         overlay = overlay.replace('[4D B6 73 DA]', '[' + HOST_ADDRESS.hex(' ') + ']')
     if mode == 'nano':
         preserve_host_reply(root / 'nrf/subsys/esb/esb.c', pipes=2)
-        conf += 'CONFIG_ZMK_BATTERY_REPORTING=y\nCONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=1\nCONFIG_BT_MAX_PAIRED=5\n'
+        conf += 'CONFIG_ZMK_BATTERY_REPORTING=y\nCONFIG_ZMK_WATCHDOG_SPLIT_RELAY=n\nCONFIG_BT_MAX_CONN=2\nCONFIG_BT_MAX_PAIRED=6\nCONFIG_BT_ID_MAX=2\nCONFIG_BT_BONDABLE_PER_CONNECTION=y\nCONFIG_BT_EXT_ADV=y\nCONFIG_BT_EXT_ADV_MAX_ADV_SET=2\nCONFIG_BT_CTLR_ADV_SET=2\nCONFIG_BT_CTLR_SDC_PERIPHERAL_COUNT=2\n'
     if mode == 'pad':
         cfg = Path('pad/dual/dongle.conf')
         dts = Path('pad/dual/dongle.overlay')
@@ -135,7 +135,9 @@ def verify(mode, path):
         if 'CONFIG_ZMK_WATCHDOG_SPLIT_RELAY=y' in cfg:
             raise ValueError('Watchdog split RPC exceeds the ESB frame')
         expected += ['CONFIG_ZMK_BATTERY_REPORTING=y', 'CONFIG_ZMK_WATCHDOG=y', 'CONFIG_ZMK_WATCHDOG_STUDIO_RPC=y',
-                     'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y', 'CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=5']
+                     'CONFIG_ZMK_WATCHDOG_FREEZE_DETECT=y', 'CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_BT_MAX_PAIRED=6',
+                     'CONFIG_BT_ID_MAX=2', 'CONFIG_BT_BONDABLE_PER_CONNECTION=y', 'CONFIG_BT_EXT_ADV=y', 'CONFIG_BT_EXT_ADV_MAX_ADV_SET=2',
+                     'CONFIG_BT_CTLR_ADV_SET=2', 'CONFIG_BT_CTLR_SDC_PERIPHERAL_COUNT=2']
     if mode == 'host':
         expected += ['CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y', 'CONFIG_ZMK_BLE=y', 'CONFIG_BT_EXT_ADV=y']
         assert 'velvet_esb_left' in dts and 'velvet_esb_pad' not in dts and 'velvet_esb_dongle' not in dts

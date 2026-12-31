@@ -75,6 +75,8 @@ jobs:
         run: |
           python3 velvet/dual/tests/test_host_freeze.py dependencies/zmk/app dependencies/zephyr dependencies/zmk-feature-watchdog
           python3 scripts/patch_nano_wake.py dependencies/zmk/app
+          python3 scripts/patch_phone.py dependencies/zmk/app dependencies/zephyr
+          python3 scripts/test_phone.py
           grep -q VELVET_NANO_WAKE dependencies/zmk/app/src/studio/uart_rpc_transport.c
       - if: matrix.mode == 'left' || matrix.mode == 'dongle'
         run: |

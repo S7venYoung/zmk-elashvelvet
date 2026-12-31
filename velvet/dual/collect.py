@@ -50,7 +50,8 @@ def collect(mode, build, output, variant=None):
             required += ["CONFIG_ZMK_SPLIT_ROLE_CENTRAL=y", "CONFIG_ZMK_USB=y",
                          "CONFIG_ZMK_SPLIT_BLE=y",
                          "CONFIG_ZMK_SPLIT_BLE_CENTRAL_PERIPHERALS=1",
-                         "CONFIG_BT_MAX_PAIRED=6", "CONFIG_BT_EXT_ADV_MAX_ADV_SET=2",
+                         "CONFIG_BT_BONDABLE_PER_CONNECTION=y", "CONFIG_BT_MAX_PAIRED=7", "CONFIG_BT_MAX_CONN=3", "CONFIG_BT_ID_MAX=2",
+                         "CONFIG_BT_EXT_ADV_MAX_ADV_SET=3", "CONFIG_BT_CTLR_ADV_SET=3",
                          "CONFIG_BT_OBSERVER=y"]
             for feature in ("POINTING", "CUSTOM_SETTINGS_STUDIO_RPC", "FAST_KEYMAP_STUDIO_RPC",
                             "RUNTIME_TAPDANCE_STUDIO_RPC", "RUNTIME_MACRO_STUDIO_RPC",

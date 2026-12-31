@@ -12,6 +12,7 @@
 #include <zmk/studio/custom.h>
 #include "common/dashboard_data.h"
 #include "common/dashboard_debug.h"
+#include "common/web_theme.h"
 #include <pb_encode.h>
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) && IS_ENABLED(CONFIG_ZMK_SPLIT_ESB)
 #include <zephyr/bluetooth/conn.h>
@@ -37,7 +38,8 @@ static struct {
     uint8_t hci_error, reason, level, security_error;
 } nano_ble;
 static void nano_host_connected(struct bt_conn *conn, uint8_t err) {
-    ARG_UNUSED(conn);
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn,&info) || info.id != BT_ID_DEFAULT) return;
     k_spinlock_key_t key = k_spin_lock(&debug_lock);
     if (err) {
         nano_ble.failed++;
@@ -49,7 +51,8 @@ static void nano_host_connected(struct bt_conn *conn, uint8_t err) {
     k_spin_unlock(&debug_lock, key);
 }
 static void nano_host_disconnected(struct bt_conn *conn, uint8_t reason) {
-    ARG_UNUSED(conn);
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn,&info) || info.id != BT_ID_DEFAULT) return;
     k_spinlock_key_t key = k_spin_lock(&debug_lock);
     nano_ble.disconnected++;
     nano_ble.reason = reason;
@@ -57,7 +60,8 @@ static void nano_host_disconnected(struct bt_conn *conn, uint8_t reason) {
     k_spin_unlock(&debug_lock, key);
 }
 static void nano_host_security(struct bt_conn *conn, bt_security_t level, enum bt_security_err err) {
-    ARG_UNUSED(conn);
+    struct bt_conn_info info;
+    if (bt_conn_get_info(conn,&info) || info.id != BT_ID_DEFAULT) return;
     k_spinlock_key_t key = k_spin_lock(&debug_lock);
     nano_ble.security++;
     nano_ble.level = level;
@@ -100,8 +104,12 @@ static int setting_result, queue_result;
 static bool encode_debug(pb_ostream_t *stream,const pb_field_t *field,void *const *arg) {
  ARG_UNUSED(arg);
  /* CallResponse.payload contains protobuf field 1: bytes status. */
- return pb_encode_tag_for_field(stream,field)&&pb_encode_varint(stream,DASH_DEBUG_SIZE+2)&&
-        pb_encode_tag(stream,PB_WT_STRING,1)&&pb_encode_string(stream,debug_response,sizeof(debug_response));
+ /* Keep diagnostic snapshots unchanged. A theme ACK only needs 20 bytes,
+  * including all four capability bytes. Both lengths fit a one-byte varint. */
+ BUILD_ASSERT(DASH_DEBUG_SIZE < 128);
+ size_t size=!memcmp(debug_response,"VT\1",3)?20:sizeof(debug_response);
+ return pb_encode_tag_for_field(stream,field)&&pb_encode_varint(stream,size+2)&&
+        pb_encode_tag(stream,PB_WT_STRING,1)&&pb_encode_string(stream,debug_response,size);
 }
 static bool read_debug(const zmk_custom_CallRequest *req,pb_callback_t *res) {
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
@@ -221,12 +229,13 @@ ZMK_SUBSCRIPTION(velvet_dashboard_settings,zmk_custom_setting_changed);
 static void send_snapshot(struct k_work *work);
 K_WORK_DELAYABLE_DEFINE(publish_work,send_snapshot);
 #if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
-int velvet_web_select(void) {
+static int select_theme(uint8_t theme) {
     const struct zmk_custom_setting *setting=zmk_custom_setting_find("velvet_display","theme_set");
-    int rc=zmk_custom_setting_set_int32(setting,DASH_THEME_MAX,ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST);
+    int rc=zmk_custom_setting_set_int32(setting,theme,ZMK_CUSTOM_SETTING_WRITE_MODE_PERSIST);
     if (!rc) k_work_reschedule(&publish_work,K_NO_WAIT);
     return rc;
 }
+int velvet_web_select(void) { return select_theme(DASH_THEME_MAX); }
 #endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
 extern bool velvet_web_available(void);
@@ -242,9 +251,17 @@ static bool web_ready(void) {
     k_spin_unlock(&debug_lock,key);
     return ready;
 }
+#if IS_ENABLED(CONFIG_SHIELD_VELVET_NANO_DONGLE) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)
+int velvet_web_pick(uint8_t theme) {
+    if (theme>DASH_THEME_MAX) return VT_INVALID;
+    if (theme==DASH_THEME_MAX && !web_ready()) return VT_MISSING;
+    return select_theme(theme)?VT_SETTING:VT_OK;
+}
+#endif
 /* Run settings I/O outside the key event path. Multiple taps may arrive
  * before the system workqueue gets to run. Keep every step, even then. */
 static atomic_t theme_steps;
+static uint32_t theme_started;
 static void advance_theme(struct k_work *work) {
     ARG_UNUSED(work);
     const unsigned count = (web_ready() ? DASH_THEME_MAX : DASH_BUILTIN_MAX) + 1;
@@ -265,13 +282,19 @@ static K_WORK_DEFINE(advance_theme_work, advance_theme);
 static int theme_pressed(struct zmk_behavior_binding *binding, struct zmk_behavior_binding_event event) {
     ARG_UNUSED(binding);
     ARG_UNUSED(event);
-    atomic_inc(&theme_steps);
-    k_work_submit(&advance_theme_work);
+    theme_started = k_uptime_get_32();
     return ZMK_BEHAVIOR_OPAQUE;
 }
 static int theme_released(struct zmk_behavior_binding *binding, struct zmk_behavior_binding_event event) {
     ARG_UNUSED(binding);
     ARG_UNUSED(event);
+    if (k_uptime_get_32() - theme_started >= 2000U) {
+        extern void velvet_phone_open(void);
+        velvet_phone_open();
+    } else {
+        atomic_inc(&theme_steps);
+        k_work_submit(&advance_theme_work);
+    }
     return ZMK_BEHAVIOR_OPAQUE;
 }
 static const struct behavior_driver_api theme_api = {
