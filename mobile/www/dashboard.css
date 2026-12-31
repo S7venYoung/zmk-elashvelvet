@@ -81,3 +81,18 @@ kbd{background:#f0f1eb;min-width:30px;padding:5px;text-align:center;border-radiu
 [data-os=android] .cell,[data-os=android] kbd{background:#fff8f5}
 [data-os=android] button:not(#map button){border-radius:32px}
 [data-os=android] h1,[data-os=android] .intro h2{font-weight:500;letter-spacing:0}
+@keyframes rise{from{transform:scaleY(.025);opacity:.3}to{transform:scaleY(1);opacity:1}}
+@keyframes widen{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes focusKey{0%{scale:.95}55%{scale:1.09}100%{scale:1}}
+@media(prefers-reduced-motion:no-preference){
+  #bars i,#mini i{transform-origin:bottom;animation:rise .3s cubic-bezier(.2,0,0,1) both}
+  .gauge i,#rank i{transform-origin:left;animation:widen .33s cubic-bezier(.2,0,0,1) both}
+  #balance i{transition:width .24s ease-out}
+  button,#quick{transition:scale .14s,background-color .18s,color .18s}
+  button:active:not(:disabled),#quick:active{scale:.967}
+  #map button{transition:background-color .23s ease-out,color .16s,scale .1s}
+  #map button.selected,#tabs button.active svg{animation:focusKey .2s ease-out}
+  #map button:active:not(:disabled){scale:.9}
+}
+.quiet *, .quiet *::after,.quiet *::before{animation:none!important;transition:none!important;scale:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

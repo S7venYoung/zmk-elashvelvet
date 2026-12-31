@@ -20,3 +20,11 @@
 #device #write-device{justify-content:center;min-height:42px}
 @media(max-width:480px){#device{padding:16px}#device .link-tabs button{font-size:12px;padding:4px}}
 #link-usb{display:none!important}.link-tabs{grid-template-columns:1fr} input,textarea,select{font-size:16px}
+@keyframes openPanel{from{opacity:0;translate:0 8px}to{opacity:1;translate:0 0}}
+@keyframes dimPanel{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:no-preference){
+ html:not(.quiet) dialog[open]{animation:openPanel .2s cubic-bezier(.2,0,0,1)}
+ html:not(.quiet) dialog[open]::backdrop{animation:dimPanel .16s ease-out}
+ html:not(.quiet) button{transition:scale .12s,background-color .17s}
+ html:not(.quiet) button:active:not(:disabled){scale:.96}
+}

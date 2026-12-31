@@ -55,7 +55,16 @@ final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
             host.view.bottomAnchor.constraint(equalTo:safe.bottomAnchor)
         ])
         host.didMove(toParent:target)
-        host.webView?.evaluateJavaScript("window.nativePage?.(\(index),\(periods.selectedSegmentIndex))", completionHandler:nil)
+        let command = "window.nativePage?.(\(index),\(periods.selectedSegmentIndex))"
+        host.webView?.evaluateJavaScript(command) { [weak self] _, _ in
+            guard let self = self, self.selectedIndex == index, !UIAccessibility.isReduceMotionEnabled,
+                  let content = self.host.webView else { return }
+            // UITabBarController owns tab selection. Only fade the shared canvas.
+            content.alpha = 0.65
+            UIView.animate(withDuration:0.18,delay:0,options:[.allowUserInteraction,.beginFromCurrentState,.curveEaseOut]) {
+                content.alpha = 1
+            }
+        }
     }
     @objc private func changePeriod() {
         host.webView?.evaluateJavaScript("window.nativePage?.(1,\(periods.selectedSegmentIndex))",completionHandler:nil)

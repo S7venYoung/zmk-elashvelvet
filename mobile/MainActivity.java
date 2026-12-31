@@ -1,6 +1,10 @@
 package xyz.velvetstudio.link;
 
 import android.os.Bundle;
+import android.animation.Animator;
+import android.animation.ValueAnimator;
+import android.os.Build;
+import com.google.android.material.transition.MaterialFadeThrough;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -16,10 +20,39 @@ import com.google.android.material.navigation.NavigationBarView;
 public class MainActivity extends BridgeActivity {
     private BottomNavigationView tabs;
     private MaterialButtonToggleGroup periods;
-    private int period;
+    private int period, current, revision;
+    private Animator entering;
+    private boolean motionAllowed() {
+        return Build.VERSION.SDK_INT>=26 ? ValueAnimator.areAnimatorsEnabled() :
+            android.provider.Settings.Global.getFloat(getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0;
+    }
+    private void updateMotion(){
+        bridge.getWebView().evaluateJavascript("window.setMotion?.("+motionAllowed()+")",null);
+    }
+    @Override public void onResume(){
+        super.onResume();
+        if(bridge!=null)updateMotion();
+    }
     private void select(int index) {
         periods.setVisibility(index==1?View.VISIBLE:View.GONE);
-        bridge.getWebView().evaluateJavascript("window.nativePage?.("+index+","+period+")",null);
+        View page=bridge.getWebView();
+        boolean animate=current!=index && motionAllowed();
+        current=index;
+        int ticket=++revision;
+        if(entering!=null)entering.cancel();
+        page.setAlpha(1f);page.setScaleX(1f);page.setScaleY(1f);
+        updateMotion();
+        bridge.getWebView().evaluateJavascript("window.nativePage?.("+index+","+period+")",ignored->{
+            if(!animate || ticket!=revision || !page.isAttachedToWindow())return;
+            MaterialFadeThrough transition=new MaterialFadeThrough();
+            entering=transition.onAppear((ViewGroup)page.getParent(),page,null,null);
+            if(entering!=null){
+                entering.setDuration(210);
+                entering.setInterpolator(new android.view.animation.PathInterpolator(.2f,0f,0f,1f));
+                entering.start();
+            }
+        });
     }
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -61,6 +94,7 @@ public class MainActivity extends BridgeActivity {
             return WindowInsetsCompat.CONSUMED;
         });
         bridge.getWebView().addJavascriptInterface(new Object(){
+            @JavascriptInterface public boolean motionEnabled(){return motionAllowed();}
             @JavascriptInterface public void navigate(int index) {
                 if(index>=0&&index<4)runOnUiThread(()->tabs.setSelectedItemId(index+1));
             }

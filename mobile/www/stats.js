@@ -1,5 +1,20 @@
 'use strict';
 const $=id=>document.getElementById(id);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)');
+window.setMotion=enabled=>{
+ document.documentElement.classList.toggle('quiet',!enabled||reduce.matches);
+ const frame=$('studio');
+ try{frame.contentDocument?.documentElement.classList.toggle('quiet',!enabled||reduce.matches)}catch{}
+};
+function refreshMotion(){window.setMotion(window.VelvetTabs?.motionEnabled?.()??true)}
+reduce.addEventListener?.('change',refreshMotion);
+$('studio').addEventListener('load',refreshMotion);
+refreshMotion();
+function pulse(el){
+ if(document.documentElement.classList.contains('quiet')||!el.animate)return;
+ el.getAnimations().forEach(a=>a.cancel());
+ el.animate([{opacity:.25,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:170,easing:'ease-out'});
+}
 const layout=[
  'Esc 1 2 3 4 5 _ 6 7 8 9 0 ]',
  'Tab Q W E R T · Y U I O P ⌫',
@@ -13,7 +28,7 @@ layout.forEach((row,y)=>row.split(' ').forEach((name,x)=>{
  const i=positions.length,b=document.createElement('button');
  b.style.gridArea=(y+1)+' / '+(x+1);
  b.style.transform='translateY('+[6,6,2,0,2,2,6,2,2,0,2,6,6][x]+'px)';
- b.textContent=name;b.onclick=()=>select(i);$('map').append(b);
+ b.textContent=name;b.onclick=()=>{select(i);pulse($('detail'))};$('map').append(b);
  positions.push({name,left:x<=6,b});
 }));
 const fmt=n=>n.toLocaleString('en-US');
@@ -87,6 +102,7 @@ function render(){
  $('bars').style.gap=days===7?'5%':'2px';
  values.forEach((v,i)=>{
    const bar=document.createElement('i');bar.style.height=v?100*v/peak+'%':'2px';
+   bar.style.animationDelay=Math.round(i/days*105)+'ms';
    bar.className=v==null?'missing':peak&&v===peak?'peak':'';
    bar.title=dates[i]+' '+(v??'未记录');$('bars').append(bar);
    if(days===7||i===0||i===days-1||i===Math.floor(days/2)){
@@ -154,7 +170,9 @@ window.addEventListener('linkstatus',e=>{
 $('window').onchange=render;
 $('pair').onclick=()=>$('connect').click();
 function page(name){
+ const changed=document.body.dataset.page!==name;
  document.body.dataset.page=name;
+ if(changed&&!document.body.classList.contains('native'))pulse($(name));
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.id===name));
  window.scrollTo(0,0);
 }
