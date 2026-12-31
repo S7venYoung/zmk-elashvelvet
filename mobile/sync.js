@@ -2,7 +2,9 @@
 export const statsUUID='ae760002-6699-4a8c-857a-8d186f950d64';
 export const historyKey='velvet.stats.v1';
 export function historyKeyFor(model='velvet'){
-  return model==='offsetkey'?'offsetkey.stats.v1':historyKey;
+  if(model==='offsetkey')return 'offsetkey.stats.v1';
+  if(model==='sofle')return 'sofle.stats.v1';
+  return historyKey;
 }
 export async function syncDays(ble,id,service,storage,progress,options={}){
   const keyCount=options.keyCount||61;

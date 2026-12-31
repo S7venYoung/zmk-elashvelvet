@@ -18,25 +18,39 @@ const modelKey = 'velvet.model.v1';
 
 let initialized;
 let active = false;
-const lastAutoByModel = {velvet: 0, offsetkey: 0};
+const lastAutoByModel = {velvet: 0, offsetkey: 0, sofle: 0};
 
-const currentModel = () => (localStorage.getItem(modelKey) === 'offsetkey' ? 'offsetkey' : 'velvet');
-const modelConfig = (model = currentModel()) =>
-  model === 'offsetkey'
-    ? {
-        model: 'offsetkey',
-        label: 'Offsetkey Link',
-        keyCount: 85,
-        devicesKey: devicesKeyFor('offsetkey'),
-        statsKey: historyKeyFor('offsetkey'),
-      }
-    : {
-        model: 'velvet',
-        label: 'Velvet Link',
-        keyCount: 61,
-        devicesKey: devicesKeyFor('velvet'),
-        statsKey: historyKeyFor('velvet'),
-      };
+const currentModel = () => {
+  const m = localStorage.getItem(modelKey);
+  return m === 'offsetkey' || m === 'sofle' ? m : 'velvet';
+};
+const modelConfig = (model = currentModel()) => {
+  if (model === 'offsetkey') {
+    return {
+      model: 'offsetkey',
+      label: 'Offsetkey Link',
+      keyCount: 85,
+      devicesKey: devicesKeyFor('offsetkey'),
+      statsKey: historyKeyFor('offsetkey'),
+    };
+  }
+  if (model === 'sofle') {
+    return {
+      model: 'sofle',
+      label: 'Sofle Link',
+      keyCount: 64,
+      devicesKey: devicesKeyFor('sofle'),
+      statsKey: historyKeyFor('sofle'),
+    };
+  }
+  return {
+    model: 'velvet',
+    label: 'Velvet Link',
+    keyCount: 61,
+    devicesKey: devicesKeyFor('velvet'),
+    statsKey: historyKeyFor('velvet'),
+  };
+};
 
 const report = message => window.dispatchEvent(new CustomEvent('linkstatus', {detail: message}));
 const autoEnabled = () => localStorage.getItem('velvet.auto') !== '0';

@@ -1,9 +1,11 @@
-// Remembered Link host IDs (MRU order), scoped per keyboard model (Velvet / Offsetkey).
+// Remembered Link host IDs (MRU order), scoped per keyboard model (Velvet / Offsetkey / Sofle).
 export const devicesKey = 'velvet.link.devices.v1';
 const maxDevices = 4;
 
 export function devicesKeyFor(model = 'velvet') {
-  return model === 'offsetkey' ? 'offsetkey.link.devices.v1' : devicesKey;
+  if (model === 'offsetkey') return 'offsetkey.link.devices.v1';
+  if (model === 'sofle') return 'sofle.link.devices.v1';
+  return devicesKey;
 }
 
 export function loadDevices(storage, key = devicesKey) {

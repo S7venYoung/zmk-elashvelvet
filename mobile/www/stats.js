@@ -59,10 +59,32 @@ const MODELS={
    '⌃ ⌘ ⌥ L1 _ ␣ _ ␣ ⌥ L2 ⌃ ← ↓ → _ ␣',
    '↑ ← → ↓ ↵ ␣ _ LMB LMB RMB · _ _ _ _ _'
   ]
+ },
+ sofle:{
+  id:'sofle',
+  appTitle:'Sofle Link',
+  boardTitle:'Eyelash Sofle',
+  deviceName:'Sofle Link',
+  hostLabel:'左手主控',
+  store:'sofle.stats.v1',
+  backupLayout:'sofle64-v1',
+  studioSrc:'studio.html',
+  cols:13,
+  stagger:[6,6,2,0,2,2,4,2,2,0,2,6,6],
+  leftMaxCol:5,
+  // 64 physical positions matching eyelash_sofle.keymap (13 + 13 + 13 + 13 + 12 = 64)
+  layout:[
+   'Esc 1 2 3 4 5 ↑ 6 7 8 9 0 ⌫',
+   'Tab Q W E R T ↓ Y U I O P \\',
+   '⇪ A S D F G ← H J K L ; \'',
+   '⇧ Z X C V B → N M , . / ↵',
+   '🔇 ⌃ ⌘ ⌥ L1 ␣ ↵ ␣ ↵ L2 ⇧ Del _'
+  ]
  }
 };
 
-let currentModelId=localStorage.getItem(MODEL_KEY)==='offsetkey'?'offsetkey':'velvet';
+let savedModel=localStorage.getItem(MODEL_KEY);
+let currentModelId=MODELS[savedModel]?savedModel:'velvet';
 let M=MODELS[currentModelId];
 let positions=[];
 let days=7,sample=false,counts=[],sum=0;
@@ -100,7 +122,7 @@ function rebuildMap(){
 }
 
 function applyModel(id,{silentSync=false}={}){
- currentModelId=id==='offsetkey'?'offsetkey':'velvet';
+ currentModelId=MODELS[id]?id:'velvet';
  localStorage.setItem(MODEL_KEY,currentModelId);
  M=MODELS[currentModelId];
  $('appTitle').textContent=M.appTitle;
