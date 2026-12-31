@@ -18,7 +18,7 @@ def load(name, path):
 
 def test_patch_contract(app):
     patch = load("velvet_patch", ROOT / "velvet/dual/patch_zmk.py")
-    paths = ["src/main.c", "src/physical_layouts.c", "src/activity.c",
+    paths = ["src/main.c", "src/physical_layouts.c", "src/activity.c", "src/battery.c",
              "src/split/bluetooth/peripheral.c", "src/split/bluetooth/central.c"]
     originals = {path: (app / path).read_text() for path in paths}
     with tempfile.TemporaryDirectory() as temporary:
@@ -31,6 +31,8 @@ def test_patch_contract(app):
         once = {path: (copy / path).read_text() for path in paths}
         patch.patch(copy)
         assert once == {path: (copy / path).read_text() for path in paths}
+        load("usage_battery_test", ROOT / "velvet/dual/tests/test_usage_battery.py").test_sampling(
+            once["src/battery.c"])
         assert "velvet_link_start" in once["src/main.c"]
         assert "velvet_dual_matrix_event" in once["src/physical_layouts.c"]
         activity = once["src/activity.c"]

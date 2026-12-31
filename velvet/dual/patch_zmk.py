@@ -14,6 +14,14 @@ def replace(path, old, new, marker):
 
 def patch(app):
     app = Path(app)
+    replace(app / "src/battery.c", "    if (last_state_of_charge != state_of_charge.val1) {", """#if IS_ENABLED(CONFIG_VELVET_DASHBOARD_DISPLAY) && \
+    (IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT))
+    /* Keep the statistics timestamp tied to successful sensor readings. */
+    extern void velvet_usage_battery_sample(uint8_t state_of_charge);
+    velvet_usage_battery_sample(state_of_charge.val1);
+#endif /* VELVET_USAGE_BATTERY_SAMPLE */
+
+    if (last_state_of_charge != state_of_charge.val1) {""", "VELVET_USAGE_BATTERY_SAMPLE")
     replace(app / "src/main.c", "    settings_load();\n#endif", """    settings_load();
 #endif
 #if IS_ENABLED(CONFIG_VELVET_DUAL_LEFT) || (IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1)

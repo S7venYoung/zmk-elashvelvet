@@ -7,8 +7,6 @@
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/byteorder.h>
 #include <hal/nrf_power.h>
-#include <zmk/event_manager.h>
-#include <zmk/events/battery_state_changed.h>
 #include "web_transfer.h"
 #include "common/usage.h"
 #include "../../velvet/dual/left_layout.h"
@@ -97,22 +95,20 @@ static uint8_t level=255,start_level;
 static uint32_t start_time,last_sample;
 static bool powered,tracking;
 static bool usb(void){return (NRF_POWER->USBREGSTATUS&POWER_USBREGSTATUS_VBUSDETECT_Msk)!=0;}
-static int battery_sample(const zmk_event_t *eh){
-    const struct zmk_battery_state_changed *e=as_zmk_battery_state_changed(eh);
-    if(e&&e->state_of_charge<=100){
+/* The ZMK sampler calls this on every successful reading, including an unchanged
+ * percentage and the first 0% reading. Change events alone cannot date a sample. */
+void velvet_usage_battery_sample(uint8_t state_of_charge){
+    if(state_of_charge<=100){
         uint32_t now=uptime();
         k_spinlock_key_t key=k_spin_lock(&gate);
         bool vbus=usb();
-        if(!tracking||vbus||now-last_sample>900||e->state_of_charge>level){
-            start_level=e->state_of_charge;start_time=now;
+        if(!tracking||vbus||now-last_sample>900||state_of_charge>level){
+            start_level=state_of_charge;start_time=now;
         }
-        powered=vbus;tracking=!vbus;level=e->state_of_charge;last_sample=now;
+        powered=vbus;tracking=!vbus;level=state_of_charge;last_sample=now;
         k_spin_unlock(&gate,key);
     }
-    return ZMK_EV_EVENT_BUBBLE;
 }
-ZMK_LISTENER(velvet_battery_history,battery_sample);
-ZMK_SUBSCRIPTION(velvet_battery_history,zmk_battery_state_changed);
 static void checkpoint(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(checkpoint_work,checkpoint);
 static void checkpoint(struct k_work *work){
