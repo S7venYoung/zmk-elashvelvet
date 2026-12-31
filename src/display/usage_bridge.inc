@@ -5,6 +5,28 @@
 #include <zmk/keymap.h>
 static uint32_t usage_cookie,usage_epoch,nonce;
 
+static bool kbl_ci_eq(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
+        char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+        if (ca != cb) return false;
+    }
+    return *a == *b;
+}
+static bool kbl_ci_has(const char *s, const char *sub) {
+    size_t sl = strlen(sub);
+    if (!sl) return true;
+    for (; *s; s++) {
+        size_t i = 0;
+        for (; i < sl && s[i]; i++) {
+            char ca = (s[i] >= 'A' && s[i] <= 'Z') ? (char)(s[i] + 32) : s[i];
+            char cb = (sub[i] >= 'A' && sub[i] <= 'Z') ? (char)(sub[i] + 32) : sub[i];
+            if (ca != cb) break;
+        }
+        if (i == sl) return true;
+    }
+    return false;
+}
 static void velvet_encode_binding(uint32_t pos, uint8_t dst[4]) {
     memset(dst, 0, 4);
     const struct zmk_behavior_binding *b = zmk_keymap_get_layer_binding_at_idx(0, pos);
@@ -12,43 +34,48 @@ static void velvet_encode_binding(uint32_t pos, uint8_t dst[4]) {
     const char *n = b->behavior_dev;
     uint8_t kind = 0, mods = 0;
     uint16_t usage = 0;
-    if (!strcmp(n, "KEY_PRESS") || !strcmp(n, "kp")) {
+    uint8_t p2_page = (uint8_t)((b->param2 >> 16) & 0xFFu);
+    if (kbl_ci_eq(n, "key_press") || kbl_ci_eq(n, "kp")) {
         uint8_t page = (uint8_t)((b->param1 >> 16) & 0xFFu);
         kind = (page == 0x0Cu) ? 9u : 1u;
         mods = (uint8_t)((b->param1 >> 24) & 0xFFu);
         usage = (uint16_t)(b->param1 & 0xFFFFu);
-    } else if (!strcmp(n, "MOD_TAP") || !strcmp(n, "mt")) {
-        kind = 1u;
-        mods = (uint8_t)((b->param2 >> 24) & 0xFFu);
-        usage = (uint16_t)(b->param2 & 0xFFFFu);
-    } else if (!strcmp(n, "LAYER_TAP") || !strcmp(n, "lt")) {
+    } else if (kbl_ci_eq(n, "mt") || kbl_ci_eq(n, "lt") || kbl_ci_eq(n, "ltq") ||
+               kbl_ci_has(n, "mod_tap") || kbl_ci_has(n, "layer_tap") ||
+               (b->param2 != 0u && (p2_page == 0x07u || p2_page == 0x0Cu))) {
         if (b->param2) {
-            kind = 1u;
+            kind = (p2_page == 0x0Cu) ? 9u : 1u;
             mods = (uint8_t)((b->param2 >> 24) & 0xFFu);
             usage = (uint16_t)(b->param2 & 0xFFFFu);
         } else {
             kind = 2u;
             usage = (uint16_t)(b->param1 & 0xFFFFu);
         }
-    } else if (!strcmp(n, "MO") || !strcmp(n, "TO") || !strcmp(n, "TOG") || !strcmp(n, "SL") ||
-               strstr(n, "LAYER") || strstr(n, "mo") == n) {
+    } else if (kbl_ci_eq(n, "mo") || kbl_ci_eq(n, "to") || kbl_ci_eq(n, "tog") ||
+               kbl_ci_eq(n, "sl") || kbl_ci_has(n, "layer")) {
         kind = 2u;
         usage = (uint16_t)(b->param1 & 0xFFFFu);
-    } else if (!strcmp(n, "BT") || !strcmp(n, "BLUETOOTH")) {
+    } else if (kbl_ci_eq(n, "bt") || kbl_ci_has(n, "bluetooth")) {
         kind = 3u;
         mods = (uint8_t)(b->param1 & 0xFFu);
         usage = (uint16_t)(b->param2 & 0xFFFFu);
-    } else if (!strcmp(n, "TRANS") || !strcmp(n, "TRANSPARENT")) {
+    } else if (kbl_ci_eq(n, "trans") || kbl_ci_has(n, "transparent")) {
         kind = 4u;
-    } else if (!strcmp(n, "NONE")) {
+    } else if (kbl_ci_eq(n, "none")) {
         kind = 5u;
-    } else if (strstr(n, "RGB") || strstr(n, "BL")) {
+    } else if (kbl_ci_has(n, "rgb") || kbl_ci_eq(n, "bl")) {
         kind = 6u;
-    } else if (strstr(n, "MKP") || strstr(n, "MMV") || strstr(n, "MSC") || strstr(n, "MOUSE")) {
+    } else if (kbl_ci_has(n, "mkp") || kbl_ci_has(n, "mmv") || kbl_ci_has(n, "msc") || kbl_ci_has(n, "mouse")) {
         kind = 7u;
         usage = (uint16_t)(b->param1 & 0xFFFFu);
-    } else if (strstr(n, "SOFT_OFF") || strstr(n, "RESET") || strstr(n, "BOOT")) {
+    } else if (kbl_ci_has(n, "soft_off") || kbl_ci_has(n, "reset") || kbl_ci_has(n, "boot")) {
         kind = 8u;
+    } else if (kbl_ci_has(n, "tap_dance") || kbl_ci_has(n, "tapdance") || kbl_ci_has(n, "rtd")) {
+        kind = 10u;
+        usage = (uint16_t)(b->param1 & 0xFFFFu);
+    } else if (kbl_ci_has(n, "macro") || kbl_ci_has(n, "rmac")) {
+        kind = 11u;
+        usage = (uint16_t)(b->param1 & 0xFFFFu);
     }
     dst[0] = kind;
     dst[1] = mods;

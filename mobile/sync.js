@@ -119,5 +119,7 @@ export function decodeKeyLabel(kind,mods,usage){
   if(kind===6)return 'RGB';
   if(kind===7)return usage===1?'LMB':usage===2?'RMB':usage===4?'MMB':'🐭';
   if(kind===8)return 'Off';
+  if(kind===10)return 'TD'+(usage+1);
+  if(kind===11)return 'M'+(usage+1);
   return null;
 }
