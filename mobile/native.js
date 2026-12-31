@@ -1,67 +1,197 @@
 import {syncDays} from './sync.js';
+import {acquireLink, forgetDevices, hasRememberedDevices, shouldAutoSync} from './link.js';
 import {BleClient} from '@capacitor-community/bluetooth-le';
 import {Filesystem, Directory} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
 
 const service = 'ae760000-6699-4a8c-857a-8d186f950d64';
 const characteristic = 'ae760001-6699-4a8c-857a-8d186f950d64';
+const autoCooldownMs = 30000;
 
-const report=message=>window.dispatchEvent(new CustomEvent('linkstatus',{detail:message}));
-window.syncKeyboard=async()=>{
-  let device;
-  try{
-    report('请选择 Velvet Link…');
-    device=await window.pickLink(true);
-    await device.gatt.connect();
-  }catch(e){report('连接失败 · '+e.message)}
-  finally{if(device)await device.gatt.disconnect().catch(()=>{});report(null)}
+let initialized;
+let active = false;
+let lastAutoAt = 0;
+
+const report = message => window.dispatchEvent(new CustomEvent('linkstatus', {detail: message}));
+const autoEnabled = () => localStorage.getItem('velvet.auto') !== '0';
+
+async function ensureInit() {
+  if (!initialized) {
+    initialized = BleClient.initialize({androidNeverForLocation: true}).catch(e => {
+      initialized = undefined;
+      throw e;
+    });
+  }
+  await initialized;
+}
+
+function formatError(e) {
+  const msg = e?.message || String(e);
+  if (/encrypt|auth|pair|bond|removed/i.test(msg)) {
+    return '需要重新配对 · 长按双 Shift 4 秒后点「重新选择」';
+  }
+  return '连接失败 · ' + msg;
+}
+
+window.forgetLinks = () => {
+  forgetDevices(localStorage);
+  lastAutoAt = 0;
+  report('已清除记住的设备，下次连接需重新选择');
 };
-window.pickLink = async (manual=false) => {
-  await BleClient.initialize({androidNeverForLocation:true});
-  await BleClient.setDisplayStrings({
-    scanning:'正在寻找 Velvet Link…', cancel:'取消',
-    availableDevices:'选择键盘', noDeviceFound:'未发现设备，请重新长按双 Shift'
-  });
-  const {deviceId} = await BleClient.requestDevice({services:[service]});
-  const server = {
-    connected:false,
-    async connect(){
-      await BleClient.connect(deviceId, () => {server.connected=false}, {timeout:20000});
-      server.connected=true;
-      if(manual||localStorage.getItem('velvet.auto')==='1'){
-        try{report(await syncDays(BleClient,deviceId,service,localStorage,report))}
-        catch(e){report('统计同步失败 · '+e.message)}
-      }
-      return server;
-    },
-    async disconnect(){
-      server.connected=false;
-      await BleClient.disconnect(deviceId);
-    },
-    async getPrimaryService(uuid){
-      if(uuid!==service) throw Error('主题服务不匹配');
-      return server;
-    },
-    async getCharacteristic(uuid){
-      if(uuid!==characteristic) throw Error('主题通道不匹配');
-      return {
-        writeValueWithResponse: bytes => BleClient.write(deviceId,service,characteristic,
-          new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),{timeout:28000}),
-        readValue: () => BleClient.read(deviceId,service,characteristic,{timeout:4800})
-      };
+
+window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
+  if (silent) {
+    const now = Date.now();
+    if (!shouldAutoSync({
+      active,
+      autoEnabled: autoEnabled(),
+      hasSaved: hasRememberedDevices(localStorage),
+      now,
+      lastAutoAt,
+      cooldownMs: autoCooldownMs,
+    })) {
+      return;
     }
-  };
-  return {gatt:server};
+    lastAutoAt = now;
+  } else if (active) {
+    report('正在连接或同步，请稍候…');
+    return;
+  }
+  active = true;
+  let connectedId = null;
+  try {
+    await ensureInit();
+    const link = await acquireLink(BleClient, localStorage, service, {
+      silent,
+      forcePick,
+      connectTimeout: silent ? 7000 : 8000,
+      onDisconnect: id => {
+        if (connectedId === id) connectedId = null;
+      },
+      report: silent ? () => {} : report,
+    });
+    if (!link) return;
+    connectedId = link.deviceId;
+    const summary = await syncDays(
+      BleClient,
+      link.deviceId,
+      service,
+      localStorage,
+      silent ? () => {} : report,
+    );
+    lastAutoAt = Date.now();
+    report(summary);
+  } catch (e) {
+    if (!silent) {
+      report(formatError(e));
+    } else if (/encrypt|auth|pair|bond|removed/i.test(e?.message || '')) {
+      report('需要重新配对 · 长按双 Shift 4 秒后点「重新选择」');
+    }
+  } finally {
+    if (connectedId) {
+      const id = connectedId;
+      connectedId = null;
+      await BleClient.disconnect(id).catch(() => {});
+    }
+    active = false;
+    report(null);
+  }
 };
 
-window.shareTheme = async (blob,filename) => {
+window.pickLink = async (manual = false) => {
+  let activeId = null;
+  let owned = false;
+  const server = {
+    connected: false,
+    async connect() {
+      if (active) throw Error('正在同步，请稍后重试。');
+      active = true;
+      owned = true;
+      try {
+        await ensureInit();
+        const link = await acquireLink(BleClient, localStorage, service, {
+          silent: false,
+          forcePick: false,
+          connectTimeout: 8000,
+          onDisconnect: id => {
+            if (activeId === id) {
+              server.connected = false;
+              activeId = null;
+            }
+          },
+          report,
+        });
+        activeId = link.deviceId;
+        server.connected = true;
+        const needSync = manual || (autoEnabled() && Date.now() - lastAutoAt >= 60000);
+        if (needSync) {
+          try {
+            report(await syncDays(BleClient, activeId, service, localStorage, report));
+            lastAutoAt = Date.now();
+          } catch (e) {
+            report('统计同步失败 · ' + e.message);
+          }
+        }
+        return server;
+      } catch (e) {
+        server.connected = false;
+        activeId = null;
+        if (owned) {
+          owned = false;
+          active = false;
+        }
+        throw e;
+      }
+    },
+    async disconnect() {
+      const id = activeId;
+      server.connected = false;
+      activeId = null;
+      try {
+        if (id) await BleClient.disconnect(id).catch(() => {});
+      } finally {
+        if (owned) {
+          owned = false;
+          active = false;
+        }
+      }
+    },
+    async getPrimaryService(uuid) {
+      if (uuid !== service) throw Error('主题服务不匹配');
+      return server;
+    },
+    async getCharacteristic(uuid) {
+      if (uuid !== characteristic) throw Error('主题通道不匹配');
+      return {
+        writeValueWithResponse: bytes =>
+          BleClient.write(
+            activeId,
+            service,
+            characteristic,
+            new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+            {timeout: 28000},
+          ),
+        readValue: () => BleClient.read(activeId, service, characteristic, {timeout: 4800}),
+      };
+    },
+  };
+  return {gatt: server};
+};
+
+window.shareTheme = async (blob, filename) => {
   try {
     const bytes = new Uint8Array(await blob.arrayBuffer());
-    let binary='';
-    for(let i=0;i<bytes.length;i+=8192) binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
-    const {uri}=await Filesystem.writeFile({path:filename,directory:Directory.Cache,data:btoa(binary)});
-    await Share.share({files:[uri],dialogTitle:'导出主题'});
-  } catch(e) {
-    if(!/cancel/i.test(e.message)) alert('导出失败 · '+e.message);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    const {uri} = await Filesystem.writeFile({
+      path: filename,
+      directory: Directory.Cache,
+      data: btoa(binary),
+    });
+    await Share.share({files: [uri], dialogTitle: '导出主题'});
+  } catch (e) {
+    if (!/cancel/i.test(e.message)) alert('导出失败 · ' + e.message);
   }
 };

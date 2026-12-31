@@ -53,10 +53,10 @@ function select(i){
 function render(){
  const state=JSON.parse(localStorage.getItem(store)||'{"days":{}}');
  const records=sample?samples:state.days;
- $('sync').hidden=sample; $('pair').disabled=sample||$('connect').disabled; $('pair').textContent=sample?'演示中':'连接键盘';
+ $('sync').hidden=sample; $('pair').disabled=sample||$('connect').disabled; $('repick').disabled=sample||$('connect').disabled; $('pair').textContent=sample?'演示中':'连接键盘';
  const shown=sample?{last:Date.now(),versions:['54669ba','54669ba','54669ba'],power:[{level:78,uptime:109620,elapsed:97740,drop:22},{level:64,uptime:108720,elapsed:95520,drop:36}]}:state;
  showPower(shown);
- $('mode').textContent=sample?'Nano 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 长按双 Shift 4 秒';
+ $('mode').textContent=sample?'Nano 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 首次长按双 Shift 4 秒配对';
  $('firmware').replaceChildren();
  ['左手','右手','Nano'].forEach((name,i)=>{
    const r=document.createElement('section'),v=document.createElement('kbd');
@@ -154,18 +154,23 @@ $('file').onchange=async e=>{
 };
 render();
 
-$('auto').checked=localStorage.getItem('velvet.auto')==='1';
+$('auto').checked=localStorage.getItem('velvet.auto')!=='0';
 $('auto').onchange=()=>localStorage.setItem('velvet.auto',$('auto').checked?'1':'0');
-$('connect').onclick=async()=>{
- $('connect').disabled=$('pair').disabled=true;
- try{await window.syncKeyboard()}finally{$('connect').disabled=false;render()}
-};
+async function connectKeyboard(options){
+ $('connect').disabled=$('repick').disabled=$('pair').disabled=true;
+ try{await window.syncKeyboard(options)}finally{$('connect').disabled=$('repick').disabled=false;render()}
+}
+$('connect').onclick=()=>connectKeyboard();
+$('repick').onclick=()=>connectKeyboard({forcePick:true});
 $('backup').onclick=()=>{
  const state=JSON.parse(localStorage.getItem(store));
  window.shareTheme(new Blob([JSON.stringify({...state,layout:'velvet61-v1'})],{type:'application/json'}),'Velvet-'+day(0)+'.json');
 };
 window.addEventListener('pageshow',render);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)render()});
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden){render();window.syncKeyboard?.({silent:true})}
+});
+setTimeout(()=>window.syncKeyboard?.({silent:true}),400);
 window.addEventListener('linkstatus',e=>{
  if(e.detail)$('feedback').textContent=$('status').textContent=e.detail;
  render();
