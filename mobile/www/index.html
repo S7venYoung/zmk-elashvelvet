@@ -5,7 +5,7 @@
 <section class="intro"><div><h2>Velvet 46</h2><small id="mode">Velvet · 尚未同步</small></div><button id="pair" class="solid">连接键盘</button></section>
 <article class="heat"><section><h2>Keymap <em>热区</em></h2><select id="window"><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select></section>
 <div id="map"></div><section><small>默认键位 · 点击查看</small><small>少　<span id="legend"></span>　多</small></section>
-<div id="detail"></div></article>
+<div id="detail"></div><small id="approx"></small></article>
 <article id="quick"><section><div><small id="period">今日按键</small><strong id="today"></strong></div><div id="mini"></div></section>
 <div id="balance"><i></i><i></i></div><div class="row"><b id="left"></b><b id="right"></b></div></article>
 <section class="pair" id="cells"></section>
@@ -16,20 +16,20 @@
 <div class="row"><span id="span"></span><small id="coverage"></small></div>
 <article class="hero"><small>累计按键次数</small><div class="row"><strong id="total"></strong><span id="delta"></span></div>
 <div id="bars"></div><div id="labels"></div></article>
-<article><h2>阶段总结</h2><p id="summary"></p></article>
+<article><h2>阶段总结</h2><p id="summary"></p><small id="stageEstimate"></small></article>
 
 <article><h2>高频键位</h2><div id="rank"></div></article><small>周期截止昨天，缺失日期不计入日均。</small></main>
 <iframe id="studio" src="studio.html" title="主题工作室"></iframe>
 <main id="device"><h1>设备详情</h1><article id="sync"><section><b id="deviceName">Velvet Link</b><button id="connect" style="background:#252620;color:white">连接键盘</button></section>
 <section style="margin-top:6px"><label><input type="checkbox" id="auto" style="accent-color:#fc602a"> 连接时自动同步</label><small id="last">尚未同步</small></section>
-<small id="status">长按双 Shift 2 秒后松开，60 秒内连接。</small></article>
+<small id="status">长按双 Shift 4 秒后松开，60 秒内连接。仅在可信环境开启。</small></article>
 <article id="battery"><section><h2>开机与续航</h2><small id="stamp"></small></section>
 <div id="power"></div><small id="powerInfo">开机时间由同步时刻与运行时长推算。剩余时间按本轮连续放电速率估算，休眠和使用强度会影响结果。</small></article>
 
 <article><h2>固件版本</h2><div id="firmware"></div></article>
 <div class="row" id="tools"><button id="load">恢复</button><button id="backup">备份</button><button id="clear">清除</button></div>
 <input type="file" id="file" accept=".json,application/json" hidden>
-<footer>仅在本机保存每日各位置的次数。键位按默认布局标记，改键后请以位置编号为准。固件 54669ba 仅支持主题传输，自动同步需新版统计固件。</footer>
+<footer>键盘保留近 14 天计数，手机保存已同步的历史。键位按默认布局标记，改键后请以位置编号为准。重启或切换模式后请再次同步校时。清除仅影响手机。</footer>
 </main>
 <div id="tabs">
 <button data-id="home"><svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1M9 9h.1M13 9h.1M17 9h.1M5 12h.1M9 12h.1M13 12h.1M17 12h.1M8 15h8"/></svg>键盘</button>

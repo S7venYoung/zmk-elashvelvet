@@ -32,7 +32,7 @@
 <label class="device-action">操作<select id="device-action"><option value="upload">将当前设计写入主题 7</option><optgroup label="切换已有主题"><option value="0">0　原版猫咪</option><option value="1">1　Codex ＋ 系统</option><option value="2">2　双猫打字</option><option value="3">3　星际漫游</option><option value="4">4　黑胶磁带</option><option value="5">5　掌机冒险</option><option value="6">6　工业仪表</option><option value="7">7　已保存的自定义主题</option></optgroup></select></label>
 <div id="device-project"><p id="device-name"></p><div class="transfer-preview"><canvas id="send-L" width="160" height="68"></canvas><canvas id="send-R" width="160" height="68"></canvas></div></div>
 <ol id="steps-usb"><li>Dongle 模式保持 Nano 插着。独立模式用数据线接右手，选择 USB 输出。</li><li>关闭 DYA 串口连接，选择 <b>Velvet46（Nano）</b> 或 <b>Velvet Pro 右手</b>。</li></ol>
-<ol id="steps-ble" hidden><li>两手唤醒后，同时按住<b>左右 Shift 2 秒</b>再松开。电脑保持当前输出。</li><li>60 秒内点下方按钮，选择 <b>Velvet Link</b>。如系统要求确认临时配对，请确认设备名称。</li><li>请在可信环境操作。打字时传图会暂停，结束后自动断开。</li></ol>
+<ol id="steps-ble" hidden><li>两手唤醒后，同时按住<b>左右 Shift 2 秒</b>再松开。需要同步统计时请按 4 秒。电脑保持当前输出。</li><li>60 秒内点下方按钮，选择 <b>Velvet Link</b>。如系统要求确认临时配对，请确认设备名称。</li><li>请在可信环境操作。打字时传图会暂停，结束后自动断开。</li></ol>
 <p id="device-warning"></p>
 <div class="row link-progress"><progress id="transfer" value="0" max="100"></progress><button id="cancel-device" disabled>取消</button></div><p id="device-result" role="status"></p><button class="accent" id="write-device">选择串口并写入</button>
 </dialog>

@@ -56,7 +56,7 @@ function render(){
  $('sync').hidden=sample; $('pair').disabled=sample||$('connect').disabled; $('pair').textContent=sample?'演示中':'连接键盘';
  const shown=sample?{last:Date.now(),versions:['54669ba','54669ba','54669ba'],power:[{level:78,uptime:109620,elapsed:97740,drop:22},{level:64,uptime:108720,elapsed:95520,drop:36}]}:state;
  showPower(shown);
- $('mode').textContent=sample?'Nano 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 长按双 Shift 2 秒';
+ $('mode').textContent=sample?'Nano 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 长按双 Shift 4 秒';
  $('firmware').replaceChildren();
  ['左手','右手','Nano'].forEach((name,i)=>{
    const r=document.createElement('section'),v=document.createElement('kbd');
@@ -85,6 +85,9 @@ function render(){
  const left=counts.reduce((n,c,i)=>n+(positions[i].left?c:0),0);
  const share=sum?Math.round(100*left/sum):0;
  const change=full&&before?Math.round((stageSum/before-1)*100):null;
+ const estimated=sample?{}:(state.estimated||{});
+ $('approx').textContent=heatDays.some(d=>estimated[d])?'含未校时按键，按首次同步日归档。':'';
+ $('stageEstimate').textContent=range.some(d=>estimated[d])?'本期或上期含估算日期，跨日对比仅供参考。':'';
  $('period').textContent=(span===1?'今日':'近 '+span+' 天')+'按键次数';
  $('today').textContent=heatDays.some(d=>records[d])?fmt(sum):'—';
  $('mini').replaceChildren();
@@ -145,7 +148,7 @@ $('file').onchange=async e=>{
    if(!/^20\d\d-\d\d-\d\d$/.test(d)||new Date(d).toISOString().slice(0,10)!==d||d>day(0)||!Array.isArray(a)||a.length!==61||!a.every(n=>Number.isInteger(n)&&n>=0&&n<=4294967295))throw Error();
   }
   if(!confirm('恢复 '+Object.keys(data.days).length+' 天记录？将替换全部本机记录。'))return;
-  localStorage.setItem(store,JSON.stringify({days:data.days,source:data.source}));
+  localStorage.setItem(store,JSON.stringify({days:data.days,source:data.source,estimated:Object.fromEntries(Object.keys(data.days).filter(d=>data.estimated?.[d]===true).map(d=>[d,true]))}));
   sample=false;render();
  }catch{alert('无法恢复，请检查 Velvet 统计文件格式和可用空间。')}
 };
@@ -199,7 +202,7 @@ function showPower(state){
    card.onclick=()=>navigate('device');$('cells').append(card);
    const level=data?.level;
    card.innerHTML='<section><b>'+name+'</b><strong>'+(level==null?'—':level+'%')+'</strong></section><div class="gauge"><i style="width:'+(level||0)+'%"></i></div><small></small>';
-   card.querySelector('small').textContent=data?.charging?'充电中':data?.elapsed>=7200&&data.drop>=5&&level!=null&&level+data.drop<=100?'预计剩余 '+Math.round(data.elapsed*level/data.drop/3600)+' 小时':'暂无续航估算';
+   card.querySelector('small').textContent=data?.charging?'USB 供电':data?.elapsed>=7200&&data.drop>=5&&level!=null&&level+data.drop<=100?'预计剩余 '+Math.round(data.elapsed*level/data.drop/3600)+' 小时':'暂无续航估算';
    add('b',name);
    if(!data){add('small','暂无开机和续航记录');return}
    add('strong',data.level==null?'—':data.level+'%');
@@ -209,10 +212,10 @@ function showPower(state){
    add('small','上次开机');
    add('b',data.uptime==null?'未知':stamp(state.last-data.uptime*1000));
    add('small','连续运行');add('b',duration(data.uptime));
-   add('small','本轮电池已用');add('b',data.charging?'充电中':duration(data.elapsed));
+   add('small','本轮电池已用');add('b',data.charging?'USB 供电':duration(data.elapsed));
    add('small','预计剩余');
    const valid=!data.charging&&data.level!=null&&data.drop>=5&&data.elapsed>=7200&&data.level+data.drop<=100;
-   add('b',data.charging?'充电中':valid?'约 '+Math.round(data.elapsed*data.level/data.drop/3600)+' 小时':'样本不足');
+   add('b',data.charging?'USB 供电':valid?'约 '+Math.round(data.elapsed*data.level/data.drop/3600)+' 小时':'样本不足');
  });
 }
 const routes=['home','stats','studio','device'];
