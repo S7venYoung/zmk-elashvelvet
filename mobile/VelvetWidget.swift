@@ -28,25 +28,58 @@ struct VelvetSnapshot: Codable {
         updated: "刚刚同步"
     )
 
-    static func load() -> VelvetSnapshot {
-        guard let defaults = UserDefaults(suiteName: "group.xyz.velvetstudio.link"),
-              let data = defaults.data(forKey: "velvet.widget.v1"),
-              let decoded = try? JSONDecoder().decode(VelvetSnapshot.self, from: data) else {
-            return VelvetSnapshot(
-                model: "Velvet Link",
-                today: 0,
-                leftPct: 50,
-                rightPct: 50,
-                week: [0, 0, 0, 0, 0, 0, 0],
-                days: ["一", "二", "三", "四", "五", "六", "日"],
-                leftBat: -1,
-                rightBat: -1,
-                leftChg: false,
-                rightChg: false,
-                updated: "打开 App 同步"
-            )
+    private static func sharedFileURL() -> URL? {
+        var groups: [String] = []
+        if let provURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: provURL),
+           let text = String(data: data, encoding: .isoLatin1),
+           let start = text.range(of: "<?xml"),
+           let end = text.range(of: "</plist>") {
+            let plistStr = String(text[start.lowerBound..<end.upperBound])
+            if let plistData = plistStr.data(using: .utf8),
+               let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+               let ent = plist["Entitlements"] as? [String: Any],
+               let arr = ent["com.apple.security.application-groups"] as? [String] {
+                groups.append(contentsOf: arr)
+            }
         }
-        return decoded
+        let bid = (Bundle.main.bundleIdentifier ?? "xyz.velvetstudio.link")
+            .replacingOccurrences(of: ".VelvetWidget", with: "")
+        groups.append("group.\(bid)")
+        groups.append("group.xyz.velvetstudio.link")
+        for g in groups {
+            if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) {
+                return dir.appendingPathComponent("velvet-widget.json")
+            }
+        }
+        return nil
+    }
+
+    static func load() -> VelvetSnapshot {
+        if let url = sharedFileURL(),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(VelvetSnapshot.self, from: data) {
+            return decoded
+        }
+        if let defaults = UserDefaults(suiteName: "group.xyz.velvetstudio.link"),
+           let data = defaults.data(forKey: "velvet.widget.v1"),
+           let decoded = try? JSONDecoder().decode(VelvetSnapshot.self, from: data) {
+            return decoded
+        }
+        let hasGroup = sharedFileURL() != nil
+        return VelvetSnapshot(
+            model: "Velvet Link",
+            today: 0,
+            leftPct: 50,
+            rightPct: 50,
+            week: [0, 0, 0, 0, 0, 0, 0],
+            days: ["一", "二", "三", "四", "五", "六", "日"],
+            leftBat: -1,
+            rightBat: -1,
+            leftChg: false,
+            rightChg: false,
+            updated: hasGroup ? "打开 App 同步" : "需签名开启 App Group"
+        )
     }
 }
 

@@ -266,10 +266,12 @@ function publishWidgetSnapshot(shown,records){
    rightChg:!!p1?.charging,
    updated:shown.last?stamp(shown.last):'尚未同步'
   };
-  window.VelvetTabs?.updateWidget?.(JSON.stringify(snap));
-  window.webkit?.messageHandlers?.velvetWidget?.postMessage?.(snap);
+  const payload=JSON.stringify(snap);
+  window.VelvetTabs?.updateWidget?.(payload);
+  window.webkit?.messageHandlers?.velvetWidget?.postMessage?.(payload);
  }catch{}
 }
+window.refreshWidget=()=>{try{render()}catch{}};
 
 function openModelPicker(){
  $('modelPicker').querySelectorAll('button[data-model]').forEach(b=>b.classList.toggle('active',b.dataset.model===currentModelId));

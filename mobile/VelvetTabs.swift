@@ -57,7 +57,7 @@ final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
             host.view.bottomAnchor.constraint(equalTo:safe.bottomAnchor)
         ])
         host.didMove(toParent:target)
-        let command = "window.nativePage?.(\(index),\(periods.selectedSegmentIndex))"
+        let command = "window.nativePage?.(\(index),\(periods.selectedSegmentIndex));window.refreshWidget?.()"
         host.webView?.evaluateJavaScript(command) { [weak self] _, _ in
             guard let self = self, self.selectedIndex == index, !UIAccessibility.isReduceMotionEnabled,
                   let content = self.host.webView else { return }
@@ -71,12 +71,47 @@ final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
     @objc private func changePeriod() {
         host.webView?.evaluateJavaScript("window.nativePage?.(1,\(periods.selectedSegmentIndex))",completionHandler:nil)
     }
+    private func sharedWidgetFileURL() -> URL? {
+        var groups: [String] = []
+        if let provURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+           let data = try? Data(contentsOf: provURL),
+           let text = String(data: data, encoding: .isoLatin1),
+           let start = text.range(of: "<?xml"),
+           let end = text.range(of: "</plist>") {
+            let plistStr = String(text[start.lowerBound..<end.upperBound])
+            if let plistData = plistStr.data(using: .utf8),
+               let plist = try? PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any],
+               let ent = plist["Entitlements"] as? [String: Any],
+               let arr = ent["com.apple.security.application-groups"] as? [String] {
+                groups.append(contentsOf: arr)
+            }
+        }
+        let bid = Bundle.main.bundleIdentifier ?? "xyz.velvetstudio.link"
+        groups.append("group.\(bid)")
+        groups.append("group.xyz.velvetstudio.link")
+        for g in groups {
+            if let dir = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) {
+                return dir.appendingPathComponent("velvet-widget.json")
+            }
+        }
+        return nil
+    }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame else { return }
         if message.name == "velvetWidget" {
-            guard JSONSerialization.isValidJSONObject(message.body),
-                  let data = try? JSONSerialization.data(withJSONObject: message.body, options: []) else { return }
-            UserDefaults(suiteName: "group.xyz.velvetstudio.link")?.set(data, forKey: "velvet.widget.v1")
+            let data: Data?
+            if let str = message.body as? String {
+                data = str.data(using: .utf8)
+            } else if JSONSerialization.isValidJSONObject(message.body) {
+                data = try? JSONSerialization.data(withJSONObject: message.body, options: [])
+            } else {
+                data = nil
+            }
+            guard let payload = data else { return }
+            if let url = sharedWidgetFileURL() {
+                try? payload.write(to: url, options: .atomic)
+            }
+            UserDefaults(suiteName: "group.xyz.velvetstudio.link")?.set(payload, forKey: "velvet.widget.v1")
             if #available(iOS 14.0, *) {
                 WidgetCenter.shared.reloadAllTimelines()
             }
