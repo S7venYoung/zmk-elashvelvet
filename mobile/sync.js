@@ -80,7 +80,44 @@ export async function syncDays(ble,id,service,storage,progress,options={}){
     state.days[date]=values;
   }
   if(storage.getItem(storeKey)!==raw)throw Error('本机记录已变动，请重新同步');
+  // Opportunistically fetch live Layer 0 keymap bindings (index 65534).
+  // Older firmwares return status 2 and are safely ignored.
+  try{
+    const km=await get(65534);
+    if(km.byteLength===expectedRowBytes&&km.getUint16(10,true)===keyCount){
+      state.labels=Array.from({length:keyCount},(_,k)=>{
+        const base=12+4*k;
+        return decodeKeyLabel(km.getUint8(base),km.getUint8(base+1),km.getUint16(base+2,true));
+      });
+    }
+  }catch{}
   state.last=now.getTime();
   storage.setItem(storeKey,JSON.stringify(state));
   return count?'已同步 '+count+' 天记录':'键盘暂无可同步记录';
+}
+
+const HID_KEYS={
+  4:'A',5:'B',6:'C',7:'D',8:'E',9:'F',10:'G',11:'H',12:'I',13:'J',14:'K',15:'L',16:'M',
+  17:'N',18:'O',19:'P',20:'Q',21:'R',22:'S',23:'T',24:'U',25:'V',26:'W',27:'X',28:'Y',29:'Z',
+  30:'1',31:'2',32:'3',33:'4',34:'5',35:'6',36:'7',37:'8',38:'9',39:'0',
+  40:'↵',41:'Esc',42:'⌫',43:'Tab',44:'␣',45:'-',46:'=',47:'[',48:']',49:'\\',
+  51:';',52:"'",53:'`',54:',',55:'.',56:'/',57:'⇪',
+  58:'F1',59:'F2',60:'F3',61:'F4',62:'F5',63:'F6',64:'F7',65:'F8',66:'F9',67:'F10',68:'F11',69:'F12',
+  70:'Prt',73:'Ins',74:'Hom',75:'PgU',76:'Del',77:'End',78:'PgD',
+  79:'→',80:'←',81:'↓',82:'↑',
+  224:'⌃',225:'⇧',226:'⌥',227:'⌘',228:'⌃',229:'⇧',230:'⌥',231:'⌘',
+};
+const CONSUMER_KEYS={0xE2:'🔇',0xE9:'🔊',0xEA:'🔉',0xCD:'⏯',0xB5:'⏭',0xB6:'⏮',0x6F:'☀+',0x70:'☀-'};
+
+export function decodeKeyLabel(kind,mods,usage){
+  if(kind===1)return HID_KEYS[usage]||null;
+  if(kind===9)return CONSUMER_KEYS[usage]||'♪';
+  if(kind===2)return 'L'+usage;
+  if(kind===3)return mods===0?'BTC':'B'+(usage+1);
+  if(kind===4)return '▽';
+  if(kind===5)return '·';
+  if(kind===6)return 'RGB';
+  if(kind===7)return usage===1?'LMB':usage===2?'RMB':usage===4?'MMB':'🐭';
+  if(kind===8)return 'Off';
+  return null;
 }

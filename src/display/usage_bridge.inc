@@ -1,7 +1,59 @@
 /* Included in web_bridge.c to share the serialized split relay and ACK lane. */
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/random/random.h>
+#include <zmk/behavior.h>
+#include <zmk/keymap.h>
 static uint32_t usage_cookie,usage_epoch,nonce;
+
+static void velvet_encode_binding(uint32_t pos, uint8_t dst[4]) {
+    memset(dst, 0, 4);
+    const struct zmk_behavior_binding *b = zmk_keymap_get_layer_binding_at_idx(0, pos);
+    if (!b || !b->behavior_dev) return;
+    const char *n = b->behavior_dev;
+    uint8_t kind = 0, mods = 0;
+    uint16_t usage = 0;
+    if (!strcmp(n, "KEY_PRESS") || !strcmp(n, "kp")) {
+        uint8_t page = (uint8_t)((b->param1 >> 16) & 0xFFu);
+        kind = (page == 0x0Cu) ? 9u : 1u;
+        mods = (uint8_t)((b->param1 >> 24) & 0xFFu);
+        usage = (uint16_t)(b->param1 & 0xFFFFu);
+    } else if (!strcmp(n, "MOD_TAP") || !strcmp(n, "mt")) {
+        kind = 1u;
+        mods = (uint8_t)((b->param2 >> 24) & 0xFFu);
+        usage = (uint16_t)(b->param2 & 0xFFFFu);
+    } else if (!strcmp(n, "LAYER_TAP") || !strcmp(n, "lt")) {
+        if (b->param2) {
+            kind = 1u;
+            mods = (uint8_t)((b->param2 >> 24) & 0xFFu);
+            usage = (uint16_t)(b->param2 & 0xFFFFu);
+        } else {
+            kind = 2u;
+            usage = (uint16_t)(b->param1 & 0xFFFFu);
+        }
+    } else if (!strcmp(n, "MO") || !strcmp(n, "TO") || !strcmp(n, "TOG") || !strcmp(n, "SL") ||
+               strstr(n, "LAYER") || strstr(n, "mo") == n) {
+        kind = 2u;
+        usage = (uint16_t)(b->param1 & 0xFFFFu);
+    } else if (!strcmp(n, "BT") || !strcmp(n, "BLUETOOTH")) {
+        kind = 3u;
+        mods = (uint8_t)(b->param1 & 0xFFu);
+        usage = (uint16_t)(b->param2 & 0xFFFFu);
+    } else if (!strcmp(n, "TRANS") || !strcmp(n, "TRANSPARENT")) {
+        kind = 4u;
+    } else if (!strcmp(n, "NONE")) {
+        kind = 5u;
+    } else if (strstr(n, "RGB") || strstr(n, "BL")) {
+        kind = 6u;
+    } else if (strstr(n, "MKP") || strstr(n, "MMV") || strstr(n, "MSC") || strstr(n, "MOUSE")) {
+        kind = 7u;
+        usage = (uint16_t)(b->param1 & 0xFFFFu);
+    } else if (strstr(n, "SOFT_OFF") || strstr(n, "RESET") || strstr(n, "BOOT")) {
+        kind = 8u;
+    }
+    dst[0] = kind;
+    dst[1] = mods;
+    sys_put_le16(usage, dst + 2);
+}
 static uint16_t usage_mask[2],usage_day;
 static uint32_t usage_source;
 
@@ -46,6 +98,13 @@ static unsigned gather(const uint8_t *req,uint8_t *out,uint32_t session){
     uint16_t day=sys_get_le16(req+3);
     uint8_t p[US_REQ]={'V','T',1,US_OP};
     memcpy(p+15,req+3,6);
+    if(index==65534){
+        if(!usage_source)return 0;
+        sys_put_le16(0,out+8);
+        for(unsigned i=0;i<61;i++)velvet_encode_binding(i,out+12+4*i);
+        sys_put_le32(usage_source,out+4);sys_put_le16(61,out+10);
+        return 256;
+    }
     if(index==65535){
         usage_epoch=0;
         usage_cookie=sys_rand32_get()|1u;

@@ -110,7 +110,7 @@ function rebuildMap(){
   b.textContent=name;
   b.onclick=()=>{select(i);pulse($('detail'))};
   map.append(b);
-  positions.push({name,left:x<=M.leftMaxCol,b});
+  positions.push({name,defaultName:name,left:x<=M.leftMaxCol,b});
  }));
  samples={};
  for(let n=0;n<=180;n++){
@@ -211,11 +211,16 @@ function render(){
      const label=document.createElement('span');label.textContent=dates[i].slice(5).replace('-','/');$('labels').append(label);
    }
  });
- positions.forEach(({b},i)=>{
+ positions.forEach((p,i)=>{
+   const lbl=!sample&&Array.isArray(state.labels)&&state.labels.length===positions.length&&state.labels[i]?state.labels[i]:p.defaultName;
+   p.name=lbl;
+   p.b.textContent=lbl;
    const level=counts[i]/(hot||1);
-   b.style.background=level?'hsl(18 98% '+(96-level*42)+'%)':'#eeeee9';
-   b.style.color=level>.7?'#fff':'#292923';b.disabled=!sum;
+   p.b.style.background=level?'hsl(18 98% '+(96-level*42)+'%)':'#eeeee9';
+   p.b.style.color=level>.7?'#fff':'#292923';p.b.disabled=!sum;
  });
+ const cap=document.querySelector('.heat > section:nth-of-type(2) small');
+ if(cap)cap.textContent=(!sample&&Array.isArray(state.labels)&&state.labels.length===positions.length?'键盘实时键位':'默认键位')+' · 点击查看';
  $('left').textContent='左手　'+fmt(left)+(sum?' · '+share+'%':'');
  $('right').textContent='右手　'+fmt(sum-left)+(sum?' · '+(100-share)+'%':'');
  $('balance').children[0].style.width=share+'%';

@@ -22,6 +22,9 @@ const radio={
      d.setUint8(12,5);d.setUint8(13,60);d.setUint8(14,40);d.setUint8(15,2);
      d.setUint32(16,45000,true);d.setUint32(20,36000,true);
      new Uint8Array(d.buffer).set(new TextEncoder().encode('4d63f0d4'),36);
+   }else if(index===65534){
+     d.setUint8(12,1);d.setUint16(14,4,true); // pos 0 -> 'A'
+     d.setUint8(16,2);d.setUint16(18,2,true); // pos 1 -> 'L2'
    }else d.setUint32(12,amount,true);
    return d;
  }
@@ -31,7 +34,8 @@ assert.match(await run(),/不支持/);
 available=true;
 await run();await run();
 const v=JSON.parse(memory.get(historyKey));
-assert.equal(reads,12);assert.equal(Object.keys(v.days).length,2);
+assert.equal(reads,16);assert.equal(Object.keys(v.days).length,2);
+assert.equal(v.labels[0],'A');assert.equal(v.labels[1],'L2');
 assert.equal(writeTimeouts[0],30000);assert.equal(writeTimeouts[1],10000);
 assert.equal(Object.values(v.days)[1][0],51);
 assert.equal(v.power[0].uptime,45000);
