@@ -1,8 +1,8 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Velvet Link</title><link rel="stylesheet" href="dashboard.css"><script defer src="native.bundle.js"></script></head>
 <body data-page="home">
-<header><div class="row"><img src="cat.svg" width="32" height="32"><h1>Velvet Link</h1></div><button id="demo">查看演示</button></header>
+<header><div class="row"><img src="cat.svg" width="32" height="32"><h1 id="appTitle">Velvet Link</h1></div><div class="row"><button id="modelSwitch" class="pill">切换型号</button><button id="demo">查看演示</button></div></header>
 <main id="home">
-<section class="intro"><div><h2>Velvet 46</h2><small id="mode">Velvet · 尚未同步</small></div><button id="pair" class="solid">连接键盘</button></section>
+<section class="intro"><div><h2 id="boardTitle">Velvet 46</h2><small id="mode">Velvet · 尚未同步</small></div><button id="pair" class="solid">连接键盘</button></section>
 <article class="heat"><section><h2>Keymap <em>热区</em></h2><select id="window"><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select></section>
 <div id="map"></div><section><small>默认键位 · 点击查看</small><small>少　<span id="legend"></span>　多</small></section>
 <div id="detail"></div><small id="approx"></small></article>
@@ -20,7 +20,9 @@
 
 <article><h2>高频键位</h2><div id="rank"></div></article><small>周期截止昨天，缺失日期不计入日均。</small></main>
 <iframe id="studio" src="studio.html" title="主题工作室"></iframe>
-<main id="device"><h1>设备详情</h1><article id="sync"><section><b id="deviceName">Velvet Link</b><div class="row"><button id="repick">重新选择</button><button id="connect" style="background:#252620;color:white">连接键盘</button></div></section>
+<main id="device"><h1>设备详情</h1>
+<article id="modelCard"><section><div><b>键盘型号</b><small id="modelLabel" style="display:block">Velvet 46</small></div><button id="switchModelBtn">切换键盘型号</button></section></article>
+<article id="sync"><section><b id="deviceName">Velvet Link</b><div class="row"><button id="repick">重新选择</button><button id="connect" style="background:#252620;color:white">连接键盘</button></div></section>
 <section style="margin-top:6px"><label><input type="checkbox" id="auto" style="accent-color:#fc602a"> 打开 App 自动同步</label><small id="last">尚未同步</small></section>
 <small id="status">首次请长按双 Shift 4 秒配对；之后打开 App 会自动静默连接并同步，传完断开。</small></article>
 <article id="battery"><section><h2>开机与续航</h2><small id="stamp"></small></section>
@@ -36,4 +38,14 @@
 <button data-id="stats"><svg viewBox="0 0 24 24"><path d="M4 20V12M12 20V4M20 20V9" stroke-width="3.5"/></svg>统计</button>
 <button data-id="studio"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M12 6Q12 12 6 12Q12 12 12 18Q12 12 18 12Q12 12 12 6Z"/></svg>Studio</button>
 <button data-id="device"><svg viewBox="0 0 24 24"><path d="M4 6h6m4 0h6M4 18h8m4 0h4"/><circle cx="12" cy="6" r="3"/><circle cx="14" cy="18" r="3"/></svg>设备</button>
+</div>
+<div id="modelPicker" hidden>
+<div class="picker-card">
+<div class="row" style="justify-content:center;gap:10px;margin-bottom:8px"><img src="cat.svg" width="38" height="38"><h2>选择键盘型号</h2></div>
+<small style="display:block;text-align:center;margin-bottom:16px">不同型号对应独立的蓝牙绑定、按键热区和屏幕主题工坊，随时可在右上角切换。</small>
+<div class="picker-list">
+<button data-model="velvet"><strong>Velvet 46</strong><small>双屏 160×68 · 61 键热区 · Velvet Link</small></button>
+<button data-model="offsetkey"><strong>Offsetkey</strong><small>轨迹球 Dongle 128×64 · 85 键热区 · Offsetkey Link</small></button>
+</div>
+</div>
 </div><script src="stats.js"></script></body></html>

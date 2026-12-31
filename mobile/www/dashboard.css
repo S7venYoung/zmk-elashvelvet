@@ -31,6 +31,14 @@ body{max-width:620px;margin:auto;padding:0 16px 94px}
 header{padding:16px 0 14px;margin-bottom:16px;border-bottom:1px solid #dedfd9}
 header h1{font-size:20px;letter-spacing:-.6px}header .row{gap:9px}
 #demo{font-size:12px;border:none;background:#e7e8e2;padding:6px 10px;border-radius:20px}
+.pill{font-size:12px;border:none;background:#eef0e8;color:#3d4136;padding:6px 10px;border-radius:20px;font-weight:600}
+#modelPicker{position:fixed;inset:0;z-index:100;background:rgba(246,246,243,.96);display:flex;align-items:center;justify-content:center;padding:24px}
+#modelPicker[hidden]{display:none}
+.picker-card{width:100%;max-width:380px;background:#fff;border:1px solid #e0e1da;border-radius:22px;padding:24px 20px;box-shadow:0 16px 40px #0001}
+.picker-list{display:flex;flex-direction:column;gap:12px}
+.picker-list button{text-align:left;padding:16px;border-radius:16px;border:1.5px solid #e2e3dc;background:#fafaf7;display:flex;flex-direction:column;gap:4px}
+.picker-list button strong{font-size:17px;color:#23241f}
+.picker-list button.active{border-color:#fc602a;background:#fff5f0}
 #demo.on{color:#ab4218;background:#ffeadb}
 main,#studio,body[data-page=studio] header{display:none}
 body[data-page=home] #home,body[data-page=stats] #stats,body[data-page=device] #device,body[data-page=studio] #studio{display:block}

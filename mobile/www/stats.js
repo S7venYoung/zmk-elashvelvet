@@ -15,50 +15,127 @@ function pulse(el){
  el.getAnimations().forEach(a=>a.cancel());
  el.animate([{opacity:.25,transform:'translateY(4px)'},{opacity:1,transform:'translateY(0)'}],{duration:170,easing:'ease-out'});
 }
-const layout=[
- 'Esc 1 2 3 4 5 _ 6 7 8 9 0 ]',
- 'Tab Q W E R T · Y U I O P ⌫',
- '⌘ A S D F G · H J K L ； ↵',
- '⇧ Z X C V B · N M , . / ⇧',
- '_ ⇪ ⌃ ⌥ L2 ␣ _ ␣ L1 Del - = _'
-];
-const positions=[];
-layout.forEach((row,y)=>row.split(' ').forEach((name,x)=>{
- if(name==='_')return;
- const i=positions.length,b=document.createElement('button');
- b.style.gridArea=(y+1)+' / '+(x+1);
- b.style.transform='translateY('+[6,6,2,0,2,2,6,2,2,0,2,6,6][x]+'px)';
- b.textContent=name;b.onclick=()=>{select(i);pulse($('detail'))};$('map').append(b);
- positions.push({name,left:x<=6,b});
-}));
+
+const MODEL_KEY='velvet.model.v1';
+const MODELS={
+ velvet:{
+  id:'velvet',
+  appTitle:'Velvet Link',
+  boardTitle:'Velvet 46',
+  deviceName:'Velvet Link',
+  hostLabel:'Nano',
+  store:'velvet.stats.v1',
+  backupLayout:'velvet61-v1',
+  studioSrc:'studio.html',
+  cols:13,
+  stagger:[6,6,2,0,2,2,6,2,2,0,2,6,6],
+  leftMaxCol:6,
+  layout:[
+   'Esc 1 2 3 4 5 _ 6 7 8 9 0 ]',
+   'Tab Q W E R T · Y U I O P ⌫',
+   '⌘ A S D F G · H J K L ； ↵',
+   '⇧ Z X C V B · N M , . / ⇧',
+   '_ ⇪ ⌃ ⌥ L2 ␣ _ ␣ L1 Del - = _'
+  ]
+ },
+ offsetkey:{
+  id:'offsetkey',
+  appTitle:'Offsetkey Link',
+  boardTitle:'Offsetkey',
+  deviceName:'Offsetkey Link',
+  hostLabel:'Dongle',
+  store:'offsetkey.stats.v1',
+  backupLayout:'offsetkey85-v1',
+  studioSrc:'dongle-studio.html',
+  cols:16,
+  stagger:null,
+  leftMaxCol:6,
+  // 85 physical positions matching offsetkey.keymap (16 + 16 + 15 + 15 + 13 + 10 = 85)
+  layout:[
+   'Esc 1 2 3 4 5 6 7 8 9 0 - = ⌫ F5 6',
+   'Tab Q W E R T Y U I O P [ ] \\ RGB T',
+   '⇪ A S D F G H J K L ; \' ↵ Off _ G',
+   '⇧ Z X C V B N M , . / ⇧ ↑ Del _ B',
+   '⌃ ⌘ ⌥ L1 _ ␣ _ ␣ ⌥ L2 ⌃ ← ↓ → _ ␣',
+   '↑ ← → ↓ ↵ ␣ _ LMB LMB RMB · _ _ _ _ _'
+  ]
+ }
+};
+
+let currentModelId=localStorage.getItem(MODEL_KEY)==='offsetkey'?'offsetkey':'velvet';
+let M=MODELS[currentModelId];
+let positions=[];
+let days=7,sample=false,counts=[],sum=0;
+let samples={};
+
 const fmt=n=>n.toLocaleString('en-US');
 function day(n){
  const d=new Date();d.setDate(d.getDate()-n);
  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 }
-const store='velvet.stats.v1';
-let days=7,sample=false,counts=[],sum=0;
-const samples={};
-for(let n=0;n<=180;n++){
- samples[day(n)]=positions.map(({name},i)=>{
- const weight=['·'].includes(name)?0:['␣','E','A','T','I','N','S'].includes(name)?9:1+(i*13%7)/3;
- return Math.round(weight*(0.5+Math.sin(i*4+n)*0.38)*[142,189,212,76,51,101,165,82,110,141,91,78,159,83][n%14]);
- });
+
+function rebuildMap(){
+ positions=[];
+ const map=$('map');
+ map.replaceChildren();
+ map.style.gridTemplateColumns='repeat('+M.cols+',1fr)';
+ M.layout.forEach((row,y)=>row.split(' ').forEach((name,x)=>{
+  if(name==='_')return;
+  const i=positions.length,b=document.createElement('button');
+  b.style.gridArea=(y+1)+' / '+(x+1);
+  if(M.stagger)b.style.transform='translateY('+(M.stagger[x]||0)+'px)';
+  if(M.cols>13)b.style.fontSize='clamp(7px,2.1vw,11px)';
+  b.textContent=name;
+  b.onclick=()=>{select(i);pulse($('detail'))};
+  map.append(b);
+  positions.push({name,left:x<=M.leftMaxCol,b});
+ }));
+ samples={};
+ for(let n=0;n<=180;n++){
+  samples[day(n)]=positions.map(({name},i)=>{
+   const weight=['·'].includes(name)?0:['␣','E','A','T','I','N','S'].includes(name)?9:1+(i*13%7)/3;
+   return Math.round(weight*(0.5+Math.sin(i*4+n)*0.38)*[142,189,212,76,51,101,165,82,110,141,91,78,159,83][n%14]);
+  });
+ }
 }
+
+function applyModel(id,{silentSync=false}={}){
+ currentModelId=id==='offsetkey'?'offsetkey':'velvet';
+ localStorage.setItem(MODEL_KEY,currentModelId);
+ M=MODELS[currentModelId];
+ $('appTitle').textContent=M.appTitle;
+ $('boardTitle').textContent=M.boardTitle;
+ $('deviceName').textContent=M.deviceName;
+ $('modelLabel').textContent=M.boardTitle;
+ $('modelSwitch').textContent=M.boardTitle+' ▾';
+ $('modelPicker').querySelectorAll('button[data-model]').forEach(b=>b.classList.toggle('active',b.dataset.model===currentModelId));
+ const frame=$('studio');
+ if(!frame.getAttribute('src')?.endsWith(M.studioSrc))frame.setAttribute('src',M.studioSrc);
+ rebuildMap();
+ render();
+ if(silentSync)setTimeout(()=>window.syncKeyboard?.({silent:true}),300);
+}
+
 function select(i){
- positions.forEach(({b},idx)=>b.classList.toggle('selected',idx===i));
- const p=positions[i];
- $('detail').textContent=sum?(p.left?'左':'右')+'手 '+p.name+'　位置 #'+i+'　'+fmt(counts[i])+' 次 · 占 '+(100*counts[i]/sum).toFixed(1)+'%':'暂无按键记录';
+ if(!positions.length)return;
+ const idx=i>=0&&i<positions.length?i:0;
+ positions.forEach(({b},j)=>b.classList.toggle('selected',j===idx));
+ const p=positions[idx];
+ $('detail').textContent=sum?(p.left?'左':'右')+'手 '+p.name+'　位置 #'+idx+'　'+fmt(counts[idx]||0)+' 次 · 占 '+(100*(counts[idx]||0)/sum).toFixed(1)+'%':'暂无按键记录';
 }
+
 function render(){
- const state=JSON.parse(localStorage.getItem(store)||'{"days":{}}');
+ const state=JSON.parse(localStorage.getItem(M.store)||'{"days":{}}');
  const records=sample?samples:state.days;
- $('sync').hidden=sample; $('pair').disabled=sample||$('connect').disabled; $('repick').disabled=sample||$('connect').disabled; $('pair').textContent=sample?'演示中':'连接键盘';
+ $('sync').hidden=sample;
+ $('pair').disabled=sample||$('connect').disabled;
+ $('repick').disabled=sample||$('connect').disabled;
+ $('pair').textContent=sample?'演示中':'连接键盘';
  const shown=sample?{last:Date.now(),versions:['54669ba','54669ba','54669ba'],power:[{level:78,uptime:109620,elapsed:97740,drop:22},{level:64,uptime:108720,elapsed:95520,drop:36}]}:state;
  showPower(shown);
- $('mode').textContent=sample?'Nano 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 首次长按双 Shift 4 秒配对';
+ $('mode').textContent=sample?M.hostLabel+' 模式　·　演示数据':state.last?'上次同步 '+stamp(state.last):'尚未同步 · 首次长按双 Shift 4 秒配对';
  $('firmware').replaceChildren();
- ['左手','右手','Nano'].forEach((name,i)=>{
+ ['左手','右手',M.hostLabel].forEach((name,i)=>{
    const r=document.createElement('section'),v=document.createElement('kbd');
    r.textContent=name;v.textContent=shown.versions?.[i]||'未读取';r.append(v);$('firmware').append(r);
  });
@@ -81,7 +158,7 @@ function render(){
  counts=aggregate(heatDays);
  sum=counts.reduce((a,b)=>a+b,0);
  const peak=Math.max(0,...values.filter(Number.isFinite));
- const hot=Math.max(...counts);
+ const hot=Math.max(0,...counts);
  const left=counts.reduce((n,c,i)=>n+(positions[i].left?c:0),0);
  const share=sum?Math.round(100*left/sum):0;
  const change=full&&before?Math.round((stageSum/before-1)*100):null;
@@ -96,7 +173,7 @@ function render(){
  trend.forEach(n=>{const i=document.createElement('i');i.style.height=n?100*n/max+'%':'2px';$('mini').append(i)});
  $('demo').classList.toggle('on',sample);
  $('demo').textContent=sample?'演示数据  ×':'查看演示';
- $('clear').disabled=sample||!localStorage.getItem(store);
+ $('clear').disabled=sample||!localStorage.getItem(M.store);
  $('span').textContent=dates[0]+' — '+dates.at(-1);
  $('coverage').textContent='已记录 '+valid+' / '+days+' 天';
  $('total').textContent=valid?fmt(stageSum):'—';
@@ -134,8 +211,22 @@ function render(){
  '有记录的 '+valid+' 天，日均 '+fmt(Math.round(stageSum/valid))+' 次。'+dates[values.indexOf(peak)].slice(5).replace('-',' 月 ')+' 日最活跃，共 '+fmt(peak)+' 次。使用最多的位置为 '+top.map(({i})=>keyName(i)).join('、')+'，合计占 '+Math.round(top.reduce((a,x)=>a+x.c,0)/stageSum*100)+'%。'+(change===null?'两期数据不足，暂不比较。':change===0?'与上期基本持平。':'比前 '+days+' 天'+(change>0?'增加':'减少')+Math.abs(change)+'%。');
  document.querySelectorAll('nav button').forEach((b,i)=>{b.classList.toggle('active',days===[7,30,90][i]);b.onclick=()=>{days=[7,30,90][i];render()}});
 }
+
+function openModelPicker(){
+ $('modelPicker').querySelectorAll('button[data-model]').forEach(b=>b.classList.toggle('active',b.dataset.model===currentModelId));
+ $('modelPicker').hidden=false;
+}
+$('modelPicker').querySelectorAll('button[data-model]').forEach(b=>{
+ b.onclick=()=>{
+  $('modelPicker').hidden=true;
+  applyModel(b.dataset.model,{silentSync:true});
+ };
+});
+$('modelSwitch').onclick=openModelPicker;
+$('switchModelBtn').onclick=openModelPicker;
+
 $('demo').onclick=()=>{sample=!sample;render()};
-$('clear').onclick=()=>{if(confirm('清除本机全部按键统计？')){localStorage.removeItem(store);render()}};
+$('clear').onclick=()=>{if(confirm('清除当前型号的本机全部按键统计？')){localStorage.removeItem(M.store);render()}};
 $('load').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
  const file=e.target.files[0];e.target.value='';if(!file)return;
@@ -143,16 +234,15 @@ $('file').onchange=async e=>{
   if(file.size>2000000)throw Error();
   const data=JSON.parse(await file.text());
   if(data.source!==undefined&&(!Number.isInteger(data.source)||data.source<1||data.source>4294967295))throw Error();
-  if(data.layout!=='velvet61-v1'||!data.days||!Object.keys(data.days).length)throw Error();
+  if(data.layout!==M.backupLayout||!data.days||!Object.keys(data.days).length)throw Error();
   for(const [d,a] of Object.entries(data.days)){
-   if(!/^20\d\d-\d\d-\d\d$/.test(d)||new Date(d).toISOString().slice(0,10)!==d||d>day(0)||!Array.isArray(a)||a.length!==61||!a.every(n=>Number.isInteger(n)&&n>=0&&n<=4294967295))throw Error();
+   if(!/^20\d\d-\d\d-\d\d$/.test(d)||new Date(d).toISOString().slice(0,10)!==d||d>day(0)||!Array.isArray(a)||a.length!==positions.length||!a.every(n=>Number.isInteger(n)&&n>=0&&n<=4294967295))throw Error();
   }
-  if(!confirm('恢复 '+Object.keys(data.days).length+' 天记录？将替换全部本机记录。'))return;
-  localStorage.setItem(store,JSON.stringify({days:data.days,source:data.source,estimated:Object.fromEntries(Object.keys(data.days).filter(d=>data.estimated?.[d]===true).map(d=>[d,true]))}));
+  if(!confirm('恢复 '+Object.keys(data.days).length+' 天记录？将替换当前型号的全部本机记录。'))return;
+  localStorage.setItem(M.store,JSON.stringify({days:data.days,source:data.source,estimated:Object.fromEntries(Object.keys(data.days).filter(d=>data.estimated?.[d]===true).map(d=>[d,true]))}));
   sample=false;render();
- }catch{alert('无法恢复，请检查 Velvet 统计文件格式和可用空间。')}
+ }catch{alert('无法恢复，请检查备份文件格式与当前键盘型号。')}
 };
-render();
 
 $('auto').checked=localStorage.getItem('velvet.auto')!=='0';
 $('auto').onchange=()=>localStorage.setItem('velvet.auto',$('auto').checked?'1':'0');
@@ -163,14 +253,13 @@ async function connectKeyboard(options){
 $('connect').onclick=()=>connectKeyboard();
 $('repick').onclick=()=>connectKeyboard({forcePick:true});
 $('backup').onclick=()=>{
- const state=JSON.parse(localStorage.getItem(store));
- window.shareTheme(new Blob([JSON.stringify({...state,layout:'velvet61-v1'})],{type:'application/json'}),'Velvet-'+day(0)+'.json');
+ const state=JSON.parse(localStorage.getItem(M.store));
+ window.shareTheme(new Blob([JSON.stringify({...state,layout:M.backupLayout})],{type:'application/json'}),M.boardTitle.replace(/\s+/g,'')+'-'+day(0)+'.json');
 };
 window.addEventListener('pageshow',render);
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden){render();window.syncKeyboard?.({silent:true})}
 });
-setTimeout(()=>window.syncKeyboard?.({silent:true}),400);
 window.addEventListener('linkstatus',e=>{
  if(e.detail)$('feedback').textContent=$('status').textContent=e.detail;
  render();
@@ -237,4 +326,13 @@ window.nativePage=(index,period)=>{
 if(window.Capacitor?.isNativePlatform?.()){
  document.body.dataset.os=window.Capacitor.getPlatform();
  document.body.classList.add('native');
+}
+
+// First launch: prompt the user to pick Velvet 46 vs Offsetkey before syncing.
+if(!localStorage.getItem(MODEL_KEY)){
+ applyModel('velvet',{silentSync:false});
+ localStorage.removeItem(MODEL_KEY);
+ openModelPicker();
+}else{
+ applyModel(currentModelId,{silentSync:true});
 }

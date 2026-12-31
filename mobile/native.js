@@ -1,5 +1,12 @@
-import {syncDays} from './sync.js';
-import {acquireLink, forgetDevices, hasRememberedDevices, shouldAutoSync} from './link.js';
+import {syncDays, historyKeyFor} from './sync.js';
+import {
+  acquireLink,
+  devicesKeyFor,
+  forgetDevices,
+  hasRememberedDevices,
+  rememberDevice,
+  shouldAutoSync,
+} from './link.js';
 import {BleClient} from '@capacitor-community/bluetooth-le';
 import {Filesystem, Directory} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
@@ -7,10 +14,29 @@ import {Share} from '@capacitor/share';
 const service = 'ae760000-6699-4a8c-857a-8d186f950d64';
 const characteristic = 'ae760001-6699-4a8c-857a-8d186f950d64';
 const autoCooldownMs = 30000;
+const modelKey = 'velvet.model.v1';
 
 let initialized;
 let active = false;
-let lastAutoAt = 0;
+const lastAutoByModel = {velvet: 0, offsetkey: 0};
+
+const currentModel = () => (localStorage.getItem(modelKey) === 'offsetkey' ? 'offsetkey' : 'velvet');
+const modelConfig = (model = currentModel()) =>
+  model === 'offsetkey'
+    ? {
+        model: 'offsetkey',
+        label: 'Offsetkey Link',
+        keyCount: 85,
+        devicesKey: devicesKeyFor('offsetkey'),
+        statsKey: historyKeyFor('offsetkey'),
+      }
+    : {
+        model: 'velvet',
+        label: 'Velvet Link',
+        keyCount: 61,
+        devicesKey: devicesKeyFor('velvet'),
+        statsKey: historyKeyFor('velvet'),
+      };
 
 const report = message => window.dispatchEvent(new CustomEvent('linkstatus', {detail: message}));
 const autoEnabled = () => localStorage.getItem('velvet.auto') !== '0';
@@ -34,25 +60,28 @@ function formatError(e) {
 }
 
 window.forgetLinks = () => {
-  forgetDevices(localStorage);
-  lastAutoAt = 0;
+  const cfg = modelConfig();
+  forgetDevices(localStorage, cfg.devicesKey);
+  lastAutoByModel[cfg.model] = 0;
   report('已清除记住的设备，下次连接需重新选择');
 };
 
 window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
+  if (!localStorage.getItem(modelKey)) return;
+  const cfg = modelConfig();
   if (silent) {
     const now = Date.now();
     if (!shouldAutoSync({
       active,
       autoEnabled: autoEnabled(),
-      hasSaved: hasRememberedDevices(localStorage),
+      hasSaved: hasRememberedDevices(localStorage, cfg.devicesKey),
       now,
-      lastAutoAt,
+      lastAutoAt: lastAutoByModel[cfg.model],
       cooldownMs: autoCooldownMs,
     })) {
       return;
     }
-    lastAutoAt = now;
+    lastAutoByModel[cfg.model] = now;
   } else if (active) {
     report('正在连接或同步，请稍候…');
     return;
@@ -62,8 +91,11 @@ window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
   try {
     await ensureInit();
     const link = await acquireLink(BleClient, localStorage, service, {
+      storageKey: cfg.devicesKey,
+      label: cfg.label,
       silent,
       forcePick,
+      deferRemember: true,
       connectTimeout: silent ? 7000 : 8000,
       onDisconnect: id => {
         if (connectedId === id) connectedId = null;
@@ -81,8 +113,11 @@ window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
       service,
       localStorage,
       silent ? () => {} : report,
+      {keyCount: cfg.keyCount, storageKey: cfg.statsKey},
     );
-    lastAutoAt = Date.now();
+    // Remember the host only after encrypted sync succeeds.
+    rememberDevice(localStorage, link.deviceId, cfg.devicesKey);
+    lastAutoByModel[cfg.model] = Date.now();
     report(summary);
   } catch (e) {
     if (!silent) {
@@ -102,6 +137,7 @@ window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
 };
 
 window.pickLink = async (manual = false) => {
+  const cfg = modelConfig();
   let activeId = null;
   let owned = false;
   const server = {
@@ -113,6 +149,8 @@ window.pickLink = async (manual = false) => {
       try {
         await ensureInit();
         const link = await acquireLink(BleClient, localStorage, service, {
+          storageKey: cfg.devicesKey,
+          label: cfg.label,
           silent: false,
           forcePick: false,
           connectTimeout: 8000,
@@ -126,11 +164,17 @@ window.pickLink = async (manual = false) => {
         });
         activeId = link.deviceId;
         server.connected = true;
-        const needSync = manual || (autoEnabled() && Date.now() - lastAutoAt >= 60000);
+        const needSync =
+          manual || (autoEnabled() && Date.now() - lastAutoByModel[cfg.model] >= 60000);
         if (needSync) {
           try {
-            report(await syncDays(BleClient, activeId, service, localStorage, report));
-            lastAutoAt = Date.now();
+            report(
+              await syncDays(BleClient, activeId, service, localStorage, report, {
+                keyCount: cfg.keyCount,
+                storageKey: cfg.statsKey,
+              }),
+            );
+            lastAutoByModel[cfg.model] = Date.now();
           } catch (e) {
             report('统计同步失败 · ' + e.message);
           }

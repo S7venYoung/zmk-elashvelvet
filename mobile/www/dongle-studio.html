@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Offsetkey Dongle 主题工坊</title><link rel="stylesheet" href="studio.css?v=ok1"><style>
+.dongle-stage{display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 12px;background:#f0f1ec;border-radius:14px}
+.dongle-case{background:#191a16;padding:10px;border-radius:12px;box-shadow:0 8px 24px #0002}
+#oled{display:block;width:256px;height:128px;image-rendering:pixelated;border-radius:4px;touch-action:none;cursor:grab}
+#oled.small{width:128px;height:64px}
+.quick-themes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.quick-themes button{padding:10px 6px;border-radius:10px;font-size:12px;text-align:center}
+.quick-themes button.active{background:#242620;color:#fff;border-color:#242620}
+.field-row{display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid #f0f1ec}
+.field-row:last-child{border-bottom:0}
+</style><script>window.pickLink=(...args)=>parent.pickLink(...args);window.shareTheme=(...args)=>parent.shareTheme(...args)</script><script defer src="sprites.js"></script><script defer src="art.js"></script><script defer src="dongle-studio.js?v=ok1"></script></head>
+<body>
+<header><div class="row wrap"><img src="cat.svg" alt="" width="36" height="36"><strong>Dongle Studio</strong><span class="sub">128 × 64 OLED</span><span class="push"></span><button id="library">我的主题</button><button id="save">保存</button><button id="export">导出</button><button id="install" class="dark">写入 Dongle</button></div></header>
+<main class="wrap">
+<div class="row title"><input id="name" maxlength="32" aria-label="主题名称" value="Offsetkey 邦戈猫"><span class="push"></span><span id="dirty"></span></div>
+<div class="layout"><div class="left">
+<section>
+<div class="row bar"><h2>Dongle 屏幕预览</h2><span class="meta">128 × 64 PX · 1 BIT</span><span class="push"></span><button id="zoom">2× 放大</button><button id="play" class="flat">暂停</button></div>
+<div class="dongle-stage">
+<div class="dongle-case"><canvas width="128" height="64" id="oled" tabindex="0" aria-label="Dongle 128x64 预览"></canvas></div>
+<small>拖动画面中的图案或状态文字可调整位置</small>
+</div>
+<div class="sim">
+<div class="row"><h3>模拟状态</h3><select id="conn" aria-label="输出状态"><option>USB</option><option>B1</option><option>B2</option><option>B3</option><option>B4</option><option>B5</option></select><label class="row">层级 <input type="text" id="layer" value="BASE" style="width:68px"></label><label class="row">WPM <input type="number" id="wpm" value="52" min="0" max="200" style="width:54px"></label></div>
+<div class="bats"><label>左手电量<input type="range" id="batL" min="0" max="100" value="88"><output></output></label><label>右手电量<input type="range" id="batR" min="0" max="100" value="76"><output></output></label></div>
+</div>
+</section>
+<section>
+<div class="row"><h2>内置 Dongle 主题（4.1-display-themes）</h2></div>
+<div class="quick-themes" id="presets">
+<button data-theme="0"><b>0 · Classic</b><br><small>邦戈猫 + 统计</small></button>
+<button data-theme="1"><b>1 · YADS</b><br><small>极简输入 + 电量</small></button>
+<button data-theme="2" class="active"><b>2 · 自定义</b><br><small>128×64 像素</small></button>
+</div>
+<small style="display:block;margin-top:8px;color:#6a6b62">点击「写入 Dongle」可直接切换内置主题 0/1，或上传并应用自定义 128×64 主题 2。</small>
+</section>
+</div>
+<section class="inspector">
+<div class="row"><h2>自定义 128×64 编辑</h2><span class="push"></span><button id="upload">上传图片</button></div>
+<div id="tiles"></div>
+<div class="row scale"><label for="scale">图案大小</label><input type="range" min="35" max="100" step="5" id="scale"><output></output></div>
+<div class="row option"><span>屏幕配色</span><div class="group" id="colors"><button>浅色</button><button>反色</button></div></div>
+<div class="row option"><span>图案动画</span><select id="motion"><option value="auto">默认动画</option><option value="bounce">上下浮动</option><option value="off">静止</option></select></div>
+<hr>
+<div class="row"><h3>叠加状态信息</h3><span class="push"></span><button id="reset">重置排版</button></div>
+<div id="fields"></div>
+</section>
+</div>
+<footer>预览使用模拟数据。写入后，电量、输出、层级与 WPM 由 Offsetkey Dongle 实时更新。</footer>
+</main>
+<input type="file" hidden id="imageFile" accept="image/jpeg,image/png,image/webp">
+<dialog id="files"><div class="row"><h2>我的 Dongle 主题</h2><span class="push"></span><button id="close-files" class="close">×</button></div><div id="saved"></div></dialog>
+<dialog id="device" aria-labelledby="device-title">
+<div class="row"><h2 id="device-title">写入 Offsetkey Dongle</h2><span class="push"></span><button id="end-device" class="close">×</button></div>
+<label class="device-action">操作
+<select id="device-action">
+<option value="upload">将当前 128×64 设计写入主题 2</option>
+<optgroup label="切换已有 Dongle 主题">
+<option value="0">0　Classic（邦戈猫 + 按键统计）</option>
+<option value="1">1　YADS（极简输入 + 分体电量）</option>
+<option value="2">2　已保存的自定义 128×64 主题</option>
+</optgroup>
+</select>
+</label>
+<ol style="font-size:12px;color:#555;padding-left:18px">
+<li>首次连接请同时按住 <b>左右 Shift 4 秒</b> 松开，之后 App 会静默重连。</li>
+<li>仅替换自定义主题 2，保留内置 Classic / YADS、键位与配对。</li>
+</ol>
+<div class="row link-progress"><progress id="transfer" value="0" max="100"></progress><button id="cancel-device" disabled>取消</button></div>
+<p id="device-result" role="status"></p>
+<button class="accent" id="write-device">连接蓝牙并写入</button>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
