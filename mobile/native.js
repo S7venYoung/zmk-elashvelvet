@@ -1,3 +1,4 @@
+import {syncDays} from './sync.js';
 import {BleClient} from '@capacitor-community/bluetooth-le';
 import {Filesystem, Directory} from '@capacitor/filesystem';
 import {Share} from '@capacitor/share';
@@ -5,7 +6,17 @@ import {Share} from '@capacitor/share';
 const service = 'ae760000-6699-4a8c-857a-8d186f950d64';
 const characteristic = 'ae760001-6699-4a8c-857a-8d186f950d64';
 
-window.pickLink = async () => {
+const report=message=>window.dispatchEvent(new CustomEvent('linkstatus',{detail:message}));
+window.syncKeyboard=async()=>{
+  let device;
+  try{
+    report('请选择 Velvet Link…');
+    device=await window.pickLink(true);
+    await device.gatt.connect();
+  }catch(e){report('连接失败 · '+e.message)}
+  finally{if(device)await device.gatt.disconnect().catch(()=>{});report(null)}
+};
+window.pickLink = async (manual=false) => {
   await BleClient.initialize({androidNeverForLocation:true});
   await BleClient.setDisplayStrings({
     scanning:'正在寻找 Velvet Link…', cancel:'取消',
@@ -17,6 +28,10 @@ window.pickLink = async () => {
     async connect(){
       await BleClient.connect(deviceId, () => {server.connected=false}, {timeout:20000});
       server.connected=true;
+      if(manual||localStorage.getItem('velvet.auto')==='1'){
+        try{report(await syncDays(BleClient,deviceId,service,localStorage,report))}
+        catch(e){report('统计同步失败 · '+e.message)}
+      }
       return server;
     },
     async disconnect(){

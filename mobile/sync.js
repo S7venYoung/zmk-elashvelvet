@@ -1,0 +1,61 @@
+// Proposed read-only daily snapshots. Never send statistics commands on the theme channel.
+export const statsUUID='ae760002-6699-4a8c-857a-8d186f950d64';
+export const historyKey='velvet.stats.v1';
+export async function syncDays(ble,id,service,storage,progress){
+  const services=await ble.getServices(id);
+  if(!services.some(s=>s.uuid.toLowerCase()===service &&
+      s.characteristics.some(c=>c.uuid.toLowerCase()===statsUUID))){
+    return '当前固件不支持统计同步，主题功能可正常使用。';
+  }
+  const raw=storage.getItem(historyKey);
+  const state=JSON.parse(raw||'{"days":{}}');
+  const now=new Date();
+  const today=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000);
+  const localSeconds=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
+  const get=async index=>{
+    const command=new DataView(new ArrayBuffer(9));
+    command.setUint8(0,1);command.setUint16(1,index,true);
+    command.setUint16(3,today,true);command.setUint32(5,localSeconds,true);
+    await ble.write(id,service,statsUUID,command,{timeout:5000});
+    const data=await ble.read(id,service,statsUUID,{timeout:5000});
+    if(data.byteLength<12||data.getUint8(0)!==1||data.getUint16(1,true)!==index)throw Error('统计数据版本或序号不符');
+    if(data.getUint8(3)!==0)throw Error('键盘尚未授权读取统计');
+    const source=data.getUint32(4,true);
+    if(!source||state.source&&state.source!==source)throw Error('键盘与本机记录不匹配，请先备份');
+    state.source=source;
+    return data;
+  };
+  const header=await get(65535);
+  if(header.byteLength!==12&&header.byteLength!==36&&header.byteLength!==60)throw Error('状态头长度异常');
+  state.versions=header.byteLength===60?[36,44,52].map(offset=>{
+    const label=String.fromCharCode(...new Uint8Array(header.buffer,header.byteOffset+offset,8)).replace(/\x00+$/,'');
+    return /^[0-9a-f]{7,8}$/i.test(label)?label:null;
+  }):null;
+  state.power=header.byteLength===12?null:[12,24].map(offset=>{
+    const flags=header.getUint8(offset);
+    if(!(flags&1))return null;
+    const level=header.getUint8(offset+1),drop=header.getUint8(offset+2);
+    if((level>100&&level!==255)||drop>100)throw Error('电池样本无效');
+    const uptime=header.getUint32(offset+4,true),elapsed=header.getUint32(offset+8,true);
+    return {level:level===255?null:level,charging:!!(flags&2),drop,
+      uptime:uptime===0xffffffff?null:uptime,elapsed:flags&4?elapsed:null};
+  });
+  const count=header.getUint16(8,true);
+  if(count>181||header.getUint16(10,true)!==61)throw Error('统计布局或记录数异常');
+  const received=new Set();
+  for(let i=0;i<count;i++){
+    progress('同步按键统计 '+(i+1)+' / '+count);
+    const data=await get(i);
+    const day=data.getUint16(8,true);
+    if(data.byteLength!==256||day>today||day<today-180||received.has(day)||data.getUint16(10,true)!==61)throw Error('统计记录不完整');
+    received.add(day);
+    const date=new Date(day*86400000).toISOString().slice(0,10);
+    const values=Array.from({length:61},(_,k)=>data.getUint32(12+4*k,true));
+    if(state.days[date]?.some((n,k)=>values[k]<n))throw Error('计数回退，已保留原记录');
+    state.days[date]=values;
+  }
+  if(storage.getItem(historyKey)!==raw)throw Error('本机记录已变动，请重新同步');
+  state.last=Date.now();
+  storage.setItem(historyKey,JSON.stringify(state));
+  return count?'已同步 '+count+' 天记录':'键盘暂无可同步记录';
+}

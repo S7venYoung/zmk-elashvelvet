@@ -1,40 +1,39 @@
-<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Velvet Studio · 双屏主题工坊</title><link rel="stylesheet" href="studio.css?v=link1"><link rel="icon" href="cat.svg"><script defer src="native.bundle.js"></script><script defer src="sprites.js"></script><script defer src="art.js"></script><script defer src="studio.js"></script><script defer src="device.js?v=link1"></script></head>
-<body><header><div class="row wrap"><img src="cat.svg" alt="" width="36" height="36"><strong>Velvet Link</strong><span class="sub">双屏主题工坊</span><span class="push"></span><button id="library" data-i="folder">我的主题</button><button id="import" data-i="in">导入</button><button id="save" data-i="save">保存</button><button id="export" data-i="out">导出</button><button id="install" class="dark">写入键盘</button></div></header>
-<main class="wrap"><div class="row title"><input id="name" maxlength="32" aria-label="主题名称" value="黑猫电台"><button data-i="pen" id="rename" title="修改主题名称"></button><span class="push"></span><span id="dirty"></span><button id="undo" title="撤销" data-i="undo"></button><button id="redo" title="重做" data-i="redo"></button></div>
-<div class="layout"><div class="left">
-<section><div class="row bar"><h2 data-i="screens">双屏预览</h2><span class="meta">160 × 68 PX · 1 BIT</span><span class="push"></span><button title="切换原始尺寸" id="zoom">1× 原大</button><button id="play" class="flat" title="暂停动画"></button><button id="expand" data-i="expand" title="放大预览"></button></div>
-<div class="stage" id="stage"><div class="pair">
-<div class="unit"><div class="case"><canvas width="160" height="68" id="L" tabindex="0" aria-label="左屏预览"></canvas></div><div class="caption"><b>L</b> 左屏</div></div>
-<div class="unit"><div class="case"><canvas width="160" height="68" id="R" tabindex="0" aria-label="右屏预览"></canvas></div><div class="caption"><b>R</b> 右屏</div></div>
-</div><span class="tip" data-i="move">拖动图案或状态栏调整位置</span><button id="collapse" data-i="close" title="退出放大"></button></div>
-<div class="sim"><div class="row"><h3>模拟状态</h3><div class="group" id="mode"><button>NANO</button><button>SOLO</button></div><select id="conn" aria-label="输出状态"><option>BLE 1</option><option>BLE 2</option><option>BLE 3</option><option>BLE 4</option><option>BLE 5</option><option>USB</option><option value="--">断开</option></select><label class="row">层级 <input type="number" id="layer" value="1" min="0" max="31"></label></div>
-<div class="bats"><label>左手电量<input type="range" id="batL" min="0" max="100" value="86"><output></output></label><label>右手电量<input type="range" id="batR" min="0" max="100" value="72"><output></output></label></div></div></section>
-<section class="compose"><div class="row"><h2 data-i="spark">一句话设计</h2><div class="push"></div><div id="method" class="group"><button>本地组合</button><button>AI 生成</button></div><button id="config" title="模型设置" data-i="gear"></button></div>
-<div class="prompt"><textarea aria-label="主题描述" id="prompt" maxlength="1000" placeholder="描述你想要的主题，例如：左屏打字猫，右屏黑胶唱机，黑底白字…"></textarea><div class="row"><span id="note">免密钥 · 使用本地素材</span><span class="push"></span><button class="accent" data-i="spark" id="generate">生成主题</button></div></div>
-<div class="row examples"><span>试一试</span><button>宇航员和土星，黑底白字</button><button>左右两只打字猫</button><button>左边咖啡，右边磁带</button></div><p role="status" id="feedback"></p></section>
-</div><section class="inspector"><div class="row"><h2 data-i="sliders">屏幕编辑</h2><span class="push"></span><button title="交换左右屏" id="swap" data-i="swap">交换</button></div>
-<div class="group" id="side"><button>左屏 L</button><button>右屏 R</button></div>
-<div class="row"><h3>图案素材</h3><span class="push"></span><button id="upload" data-i="in">上传图片</button></div><div id="tiles"></div>
-<div class="row scale"><label for="scale">图案大小</label><input type="range" min="40" max="100" step="5" id="scale"><output></output></div>
-<div class="row option"><span>屏幕配色</span><div class="group" id="colors"><button>浅色</button><button>反色</button></div></div>
-<div class="row option"><span>图案位置</span><div class="group" id="align"><button>靠左</button><button>靠右</button></div></div>
-<div class="row option"><span>图案动画</span><select id="motion"><option value="auto">默认动画</option><option value="bounce">上下浮动</option><option value="off">静止</option></select></div>
-<hr><div class="row"><h3>状态信息</h3><span class="push"></span><button id="reset" data-i="undo">重置排版</button></div><div id="fields"></div>
-</section></div><footer>预览使用模拟数据。写入后，电量、层级和输出状态由键盘实时更新。</footer></main>
-<input type="file" hidden id="imageFile" accept="image/jpeg,image/png,image/webp"><input type="file" hidden id="jsonFile" accept=".json,application/json">
-<dialog id="settings"><div class="row"><h2>AI 模型设置</h2><span class="push"></span><button data-i="close" title="关闭" class="close"></button></div><p>使用兼容 Chat Completions 的接口。浏览器会将描述和布局参数直接发送到你填写的地址。请只使用可信的 HTTPS 接口，并确认支持跨域请求。</p>
-<label>接口地址<input type="url" id="api" autocomplete="off" spellcheck="false" placeholder="https://你的接口/v1"></label><label>模型名称<input id="model" maxlength="150" autocomplete="off" placeholder="填写服务商提供的模型 ID"></label><label>API Key<input type="password" id="key" autocomplete="off" placeholder="仅在当前页使用，可留空"></label><p>配置仅在本页内存中使用，刷新后清除。不会写入主题文件或发送到工坊服务器。调用可能产生费用。</p><p id="error" role="alert"></p><div class="row"><button id="clear">清除配置</button><span class="push"></span><button class="accent" id="apply">本页使用</button></div></dialog>
-<dialog id="files"><div class="row"><h2>我的主题</h2><span class="push"></span><button data-i="close" title="关闭" class="close"></button></div><p>保存在当前浏览器中。换设备前请导出项目。</p><div id="saved"></div></dialog>
-<dialog id="device" aria-labelledby="device-title">
-<div class="row"><h2 id="device-title">写入键盘</h2><span class="push"></span><button id="end-device" data-i="close" title="关闭" class="close"></button></div>
-<div class="link-tabs" role="group" aria-label="连接方式"><button id="link-usb" aria-pressed="true">USB 数据线</button><button id="link-ble" aria-pressed="false">蓝牙 · Velvet Link</button></div>
-<label class="device-action">操作<select id="device-action"><option value="upload">将当前设计写入主题 7</option><optgroup label="切换已有主题"><option value="0">0　原版猫咪</option><option value="1">1　Codex ＋ 系统</option><option value="2">2　双猫打字</option><option value="3">3　星际漫游</option><option value="4">4　黑胶磁带</option><option value="5">5　掌机冒险</option><option value="6">6　工业仪表</option><option value="7">7　已保存的自定义主题</option></optgroup></select></label>
-<div id="device-project"><p id="device-name"></p><div class="transfer-preview"><canvas id="send-L" width="160" height="68"></canvas><canvas id="send-R" width="160" height="68"></canvas></div></div>
-<ol id="steps-usb"><li>Dongle 模式保持 Nano 插着。独立模式用数据线接右手，选择 USB 输出。</li><li>关闭 DYA 串口连接，选择 <b>Velvet46（Nano）</b> 或 <b>Velvet Pro 右手</b>。</li></ol>
-<ol id="steps-ble" hidden><li>两手唤醒后，同时按住<b>左右 Shift 2 秒</b>再松开。电脑保持当前输出。</li><li>60 秒内点下方按钮，选择 <b>Velvet Link</b>。如系统要求确认临时配对，请确认设备名称。</li><li>请在可信环境操作。打字时传图会暂停，结束后自动断开。</li></ol>
-<p id="device-warning"></p>
-<div class="row link-progress"><progress id="transfer" value="0" max="100"></progress><button id="cancel-device" disabled>取消</button></div><p id="device-result" role="status"></p><button class="accent" id="write-device">选择串口并写入</button>
-</dialog>
-<dialog id="downloads"><div class="row"><h2>导出主题</h2><span class="push"></span><button data-i="close" title="关闭" class="close"></button></div><p>JSON 包含双屏图案和布局，可分享给其他人继续编辑。PNG 和位图使用当前模拟状态及动画帧。</p><div class="stack"><button id="json" class="dark" data-i="out">主题项目 .json</button><button id="png">双屏预览图 .png</button><button id="pixels">原始双屏位图 .bin · 2 × 1360 B</button></div><p>位图按左、右屏依次排列，逐行高位在前，黑色为 1。仅用于开发，不能直接刷入。</p></dialog>
-<div id="toast" role="status" hidden></div></body></html>
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Velvet Link</title><link rel="stylesheet" href="dashboard.css"><script defer src="native.bundle.js"></script></head>
+<body data-page="home">
+<header><div class="row"><img src="cat.svg" width="32" height="32"><h1>Velvet Link</h1></div><button id="demo">查看演示</button></header>
+<main id="home">
+<section class="intro"><div><h2>Velvet 46</h2><small id="mode">Velvet · 尚未同步</small></div><button id="pair" class="solid">连接键盘</button></section>
+<article class="heat"><section><h2>Keymap <em>热区</em></h2><select id="window"><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option></select></section>
+<div id="map"></div><section><small>默认键位 · 点击查看</small><small>少　<span id="legend"></span>　多</small></section>
+<div id="detail"></div></article>
+<article id="quick"><section><div><small id="period">今日按键</small><strong id="today"></strong></div><div id="mini"></div></section>
+<div id="balance"><i></i><i></i></div><div class="row"><b id="left"></b><b id="right"></b></div></article>
+<section class="pair" id="cells"></section>
+<button id="version" class="row"></button><small id="feedback"></small>
+</main>
+<main id="stats"><h1>按键统计</h1>
+<nav><button>近 7 天</button><button>近 30 天</button><button>近 90 天</button></nav>
+<div class="row"><span id="span"></span><small id="coverage"></small></div>
+<article class="hero"><small>累计按键次数</small><div class="row"><strong id="total"></strong><span id="delta"></span></div>
+<div id="bars"></div><div id="labels"></div></article>
+<article><h2>阶段总结</h2><p id="summary"></p></article>
+
+<article><h2>高频键位</h2><div id="rank"></div></article><small>周期截止昨天，缺失日期不计入日均。</small></main>
+<iframe id="studio" src="studio.html" title="主题工作室"></iframe>
+<main id="device"><h1>设备详情</h1><article id="sync"><section><b id="deviceName">Velvet Link</b><button id="connect" style="background:#252620;color:white">连接键盘</button></section>
+<section style="margin-top:6px"><label><input type="checkbox" id="auto" style="accent-color:#fc602a"> 连接时自动同步</label><small id="last">尚未同步</small></section>
+<small id="status">长按双 Shift 2 秒后松开，60 秒内连接。</small></article>
+<article id="battery"><section><h2>开机与续航</h2><small id="stamp"></small></section>
+<div id="power"></div><small id="powerInfo">开机时间由同步时刻与运行时长推算。剩余时间按本轮连续放电速率估算，休眠和使用强度会影响结果。</small></article>
+
+<article><h2>固件版本</h2><div id="firmware"></div></article>
+<div class="row" id="tools"><button id="load">恢复</button><button id="backup">备份</button><button id="clear">清除</button></div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<footer>仅在本机保存每日各位置的次数。键位按默认布局标记，改键后请以位置编号为准。固件 54669ba 仅支持主题传输，自动同步需新版统计固件。</footer>
+</main>
+<div id="tabs">
+<button data-id="home"><svg viewBox="0 0 24 24"><rect x="1" y="5" width="22" height="14" rx="3"/><path d="M5 9h.1M9 9h.1M13 9h.1M17 9h.1M5 12h.1M9 12h.1M13 12h.1M17 12h.1M8 15h8"/></svg>键盘</button>
+<button data-id="stats"><svg viewBox="0 0 24 24"><path d="M4 20V12M12 20V4M20 20V9" stroke-width="3.5"/></svg>统计</button>
+<button data-id="studio"><svg viewBox="0 0 24 24"><path d="M3 8V4h4M17 4h4v4M3 16v4h4M17 20h4v-4M12 6Q12 12 6 12Q12 12 12 18Q12 12 18 12Q12 12 12 6Z"/></svg>Studio</button>
+<button data-id="device"><svg viewBox="0 0 24 24"><path d="M4 6h6m4 0h6M4 18h8m4 0h4"/><circle cx="12" cy="6" r="3"/><circle cx="14" cy="18" r="3"/></svg>设备</button>
+</div><script src="stats.js"></script></body></html>

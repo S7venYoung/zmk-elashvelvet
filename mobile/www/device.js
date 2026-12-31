@@ -166,7 +166,7 @@
     device=await window.pickLink();
     if(cancelled)throw Error('已取消操作');
     message('正在连接 Velvet Link，等待加密确认…',1);
-    const server=await bounded(device.gatt.connect(),25000);
+    const server=await device.gatt.connect();
     const svc=await bounded(server.getPrimaryService(service)),io=await bounded(svc.getCharacteristic(characteristic));
     connection=makeConnection(null,bluetoothRPC(io,server));
    }else{
