@@ -76,7 +76,7 @@ static void open_link(struct k_work *work) {
         };
         if (bt_le_ext_adv_create(&param, NULL, &advertiser)) return;
     }
-    static const struct bt_data ad[] = {
+    const struct bt_data ad[] = {
         BT_DATA_BYTES(BT_DATA_FLAGS, BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR),
         BT_DATA_BYTES(BT_DATA_UUID128_ALL, VELVET_LINK_UUID(0)),
     };
