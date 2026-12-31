@@ -4,6 +4,7 @@
 #include <zephyr/init.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/atomic.h>
+#include <zmk/display.h>
 #include <zmk/event_manager.h>
 #include <zmk/events/battery_state_changed.h>
 #if IS_ENABLED(CONFIG_VELVET_DUAL_RIGHT) && CONFIG_VELVET_DUAL_SLOT == 1
@@ -13,7 +14,7 @@
 #endif
 #include "themes/cat/cat_frame.h"
 #include "themes/collection/render.h"
-#include "themes/cat/cat_l8.h"
+#include "common/theme_transition.h"
 #include "themes/cat/cat_layer.h"
 #include "common/dashboard_debug.h"
 #include <zmk/split/peripheral.h>
@@ -36,6 +37,8 @@ static const lv_image_dsc_t source={.header={.magic=LV_IMAGE_HEADER_MAGIC,
  .cf=LV_COLOR_FORMAT_L8,.flags=LV_IMAGE_FLAGS_MODIFIABLE,.w=PANEL_W,.h=PANEL_H,.stride=PANEL_W},
  .data_size=sizeof(gray),.data=gray};
 static lv_obj_t *image;
+static lv_timer_t *refresh_timer;
+static struct panel_transition transition;
 static atomic_t battery=ATOMIC_INIT(101);
 static struct k_spinlock lock;
 static uint8_t host[DASH_DATA_SIZE],theme=0,output=DASH_OUTPUT_NONE,profile;
@@ -46,6 +49,16 @@ static struct cat_layer_sample layer;
 static struct dashboard_status view;
 static uint8_t history_sequence;
 static bool history_started;
+
+/* Only the display queue touches LVGL, including timer changes. */
+static void wake_display_timer(struct k_work *work){
+ ARG_UNUSED(work);
+ if(refresh_timer)lv_timer_ready(refresh_timer);
+}
+static K_WORK_DEFINE(theme_redraw_work,wake_display_timer);
+static void request_theme_redraw(void){
+ if(zmk_display_is_initialized())k_work_submit_to_queue(zmk_display_work_q(),&theme_redraw_work);
+}
 
 /* Only the theme is durable; live telemetry must never be written to flash. */
 static uint8_t saved_theme=UINT8_MAX;
@@ -87,12 +100,13 @@ static int on_event(const zmk_event_t *eh){
  if(b&&b->state_of_charge<=100)atomic_set(&battery,b->state_of_charge);
  const struct zmk_relay_event_received *e=as_zmk_relay_event_received(eh);
  if(!e||!e->event_name)return ZMK_EV_EVENT_BUBBLE;
- bool handled=false,cache_dirty=false;k_spinlock_key_t key=k_spin_lock(&lock);
+ bool handled=false,cache_dirty=false,redraw=false;k_spinlock_key_t key=k_spin_lock(&lock);
  if(!strcmp(e->event_name,CAT_LAYER_EVENT))
   handled=cat_layer_accept(&layer,e->event_data,e->event_data_size,k_uptime_get_32());
  else if(!strcmp(e->event_name,DASH_EVENT)&&e->event_data_size==DASH_PACKET_SIZE){
   const uint8_t *p=e->event_data;
   if(dash_theme_packet_valid(p,e->event_data_size)){
+   redraw=!theme_known||theme!=p[1];
    theme=p[1];theme_known=true;cache_dirty=theme!=saved_theme;output=p[2];profile=p[3];
    memcpy(host,p+DASH_PACKET_HEADER_SIZE,sizeof(host));
    received=true;received_at=k_uptime_get_32();handled=true;
@@ -100,6 +114,7 @@ static int on_event(const zmk_event_t *eh){
   }
  }
  k_spin_unlock(&lock,key);
+ if(redraw)request_theme_redraw();
  /* Do not reset the debounce on each one-second telemetry packet. */
  if(cache_dirty)k_work_schedule(&theme_save_work,K_MSEC(CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE));
  return handled?ZMK_EV_EVENT_HANDLED:ZMK_EV_EVENT_BUBBLE;
@@ -127,11 +142,13 @@ __attribute__((used, noinline))
 void velvet_dashboard_receive_local(const uint8_t *packet,size_t size) {
  if(!dash_theme_packet_valid(packet,size))return;
  k_spinlock_key_t key=k_spin_lock(&lock);
+ bool redraw=!theme_known||theme!=packet[1];
  theme=packet[1];theme_known=true;output=packet[2];profile=packet[3];
  memcpy(host,packet+DASH_PACKET_HEADER_SIZE,sizeof(host));
  received=true;received_at=k_uptime_get_32();atomic_inc(&received_count);
  bool dirty=theme!=saved_theme;
  k_spin_unlock(&lock,key);
+ if(redraw)request_theme_redraw();
  if(dirty)k_work_schedule(&theme_save_work,K_MSEC(CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE));
 }
 void velvet_dashboard_layer_local(const uint8_t *packet,size_t size) {
@@ -141,8 +158,22 @@ void velvet_dashboard_layer_local(const uint8_t *packet,size_t size) {
 }
 #endif
 
+static void present(lv_timer_t *timer,uint32_t now){
+ uint32_t delay=panel_present(&transition,now,IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT),packed,gray);
+ if(timer)lv_timer_set_period(timer,delay);
+ lv_obj_invalidate(image);
+}
 static void refresh(lv_timer_t *timer){
- ARG_UNUSED(timer);uint32_t now=k_uptime_get_32();uint8_t selected,b=(uint8_t)atomic_get(&battery);
+ uint32_t now=k_uptime_get_32();
+ /* Animate the cached target without resampling telemetry, reading flash or
+  * advancing the diagnostic heartbeat. After sleep fetch a fresh snapshot. */
+ if(transition.active && (uint32_t)(now-transition.started)<PANEL_FRAME_MS){
+  k_spinlock_key_t key=k_spin_lock(&lock);
+  bool same=theme==transition.theme;
+  k_spin_unlock(&lock,key);
+  if(same){present(timer,now);return;}
+ }
+ uint8_t selected,b=(uint8_t)atomic_get(&battery);
  view.keyboard=(struct panel_status){.side=IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT)?'L':'R',
  .connected=panel_connected(),.battery_valid=b<=100,.battery=b};
  k_spinlock_key_t key=k_spin_lock(&lock);selected=theme;bool known=theme_known;
@@ -243,14 +274,16 @@ static void refresh(lv_timer_t *timer){
   else collection_render(packed,c,selected,now/1000u);
  }
  else if(IS_ENABLED(CONFIG_SHIELD_VELVET_LEFT))codex_render(packed,&view);else system_render(packed,&view);
- cat_expand_l8(packed,gray);lv_obj_invalidate(image);atomic_inc(&drawn_count);
+ panel_select(&transition,known,selected,now);
+ present(timer,now);atomic_inc(&drawn_count);
 }
 lv_obj_t *zmk_display_status_screen(void){
  lv_obj_t *screen=lv_obj_create(NULL);lv_obj_set_style_bg_color(screen,lv_color_white(),0);
  lv_obj_set_style_bg_opa(screen,LV_OPA_COVER,0);lv_obj_set_style_pad_all(screen,0,0);
  lv_obj_set_style_border_width(screen,0,0);lv_obj_remove_flag(screen,LV_OBJ_FLAG_SCROLLABLE);
  image=lv_image_create(screen);lv_image_set_src(image,&source);lv_obj_set_pos(image,0,0);
- refresh(NULL);lv_timer_create(refresh,1000,NULL);return screen;
+ refresh_timer=lv_timer_create(refresh,PANEL_FRAME_MS,NULL);
+ refresh(refresh_timer);return screen;
 }
 
 /* An independent heartbeat distinguishes stopped LVGL refresh from lost RX. */

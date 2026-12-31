@@ -75,6 +75,8 @@ static uint32_t received_at;
 static bool received,theme_known;
 static uint8_t saved_theme=255;
 static int theme_save_work;
+static int redraws;
+static void request_theme_redraw(void){++redraws;}
 #define CONFIG_ZMK_SETTINGS_SAVE_DEBOUNCE 100
 #define K_MSEC(x) (x)
 static void k_work_schedule(int *work,int delay){(void)work;(void)delay;}
@@ -107,8 +109,14 @@ static void roundtrip(struct zmk_split_relay_event_payload *p, const char *name,
       .event_data=state.payload.event_data,.event_data_size=state.payload.header.event_data_size};
     zmk_event_t wrapped={.kind=2,.data=&event};
     assert(on_event(&wrapped)==ZMK_EV_EVENT_HANDLED);
-    if(size==DASH_PACKET_SIZE){assert(theme==1&&output==DASH_OUTPUT_BLE&&profile==5&&received&&received_count==1&&received_at==1000);}
-    else {assert(layer.seen&&layer.layer==2);}
+    if(size==DASH_PACKET_SIZE){
+        assert(theme==1&&output==DASH_OUTPUT_BLE&&profile==5&&received&&received_count==1&&received_at==1000);
+        assert(redraws==1);
+        assert(on_event(&wrapped)==ZMK_EV_EVENT_HANDLED && redraws==1);
+        state.payload.event_data[1]=2;
+        assert(on_event(&wrapped)==ZMK_EV_EVENT_HANDLED && redraws==2);
+    }
+    else {assert(layer.seen&&layer.layer==2&&redraws==2);}
     /* An unrelated relay must not consume or change display state. */
     event.event_name="unrelated";
     assert(on_event(&wrapped)==ZMK_EV_EVENT_BUBBLE);
