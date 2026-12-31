@@ -15,7 +15,7 @@ jobs:
           - platform: android
             os: ubuntu-24.04
           - platform: ios
-            os: xcode-27
+            os: macos-26-intel
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -31,6 +31,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      - if: matrix.platform == 'ios'
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - run: |
           npm ci
           npm run bundle
