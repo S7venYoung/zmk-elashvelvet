@@ -110,7 +110,7 @@ function applyModel(id,{silentSync=false}={}){
  $('modelSwitch').textContent=M.boardTitle+' ▾';
  $('modelPicker').querySelectorAll('button[data-model]').forEach(b=>b.classList.toggle('active',b.dataset.model===currentModelId));
  const frame=$('studio');
- if(!frame.getAttribute('src')?.endsWith(M.studioSrc))frame.setAttribute('src',M.studioSrc);
+ if(frame.getAttribute('src')!==M.studioSrc)frame.setAttribute('src',M.studioSrc);
  rebuildMap();
  render();
  if(silentSync)setTimeout(()=>window.syncKeyboard?.({silent:true}),300);
