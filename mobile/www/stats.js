@@ -159,8 +159,8 @@ function page(name){
  window.scrollTo(0,0);
 }
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>page(b.dataset.id));
-$('version').onclick=()=>page('device');
-$('quick').onclick=()=>page('stats');
+$('version').onclick=()=>navigate('device');
+$('quick').onclick=()=>navigate('stats');
 page('home');
 function duration(sec){
  if(sec==null)return '暂无数据';
@@ -178,7 +178,7 @@ function showPower(state){
    cell.className='cell';$('power').append(cell);
    const add=(tag,str)=>{const el=document.createElement(tag);el.textContent=str;cell.append(el)};
    const card=document.createElement('button');
-   card.onclick=()=>page('device');$('cells').append(card);
+   card.onclick=()=>navigate('device');$('cells').append(card);
    const level=data?.level;
    card.innerHTML='<section><b>'+name+'</b><strong>'+(level==null?'—':level+'%')+'</strong></section><div class="gauge"><i style="width:'+(level||0)+'%"></i></div><small></small>';
    card.querySelector('small').textContent=data?.charging?'充电中':data?.elapsed>=7200&&data.drop>=5&&level!=null&&level+data.drop<=100?'预计剩余 '+Math.round(data.elapsed*level/data.drop/3600)+' 小时':'暂无续航估算';
@@ -196,4 +196,19 @@ function showPower(state){
    const valid=!data.charging&&data.level!=null&&data.drop>=5&&data.elapsed>=7200&&data.level+data.drop<=100;
    add('b',data.charging?'充电中':valid?'约 '+Math.round(data.elapsed*data.level/data.drop/3600)+' 小时':'样本不足');
  });
+}
+const routes=['home','stats','studio','device'];
+function navigate(name){
+ const i=routes.indexOf(name);
+ if(window.webkit?.messageHandlers?.velvetPage)return window.webkit.messageHandlers.velvetPage.postMessage(i);
+ if(window.VelvetTabs)return window.VelvetTabs.navigate(i);
+ page(name);
+}
+window.nativePage=(index,period)=>{
+ if(index===1){days=[7,30,90][period]||7;render()}
+ page(routes[index]);
+};
+if(window.Capacitor?.isNativePlatform?.()){
+ document.body.dataset.os=window.Capacitor.getPlatform();
+ document.body.classList.add('native');
 }

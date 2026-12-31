@@ -66,3 +66,18 @@ kbd{background:#f0f1eb;min-width:30px;padding:5px;text-align:center;border-radiu
 #quick{cursor:pointer}
 #map button.selected{outline-offset:2px}
 #quick section>div:first-child{min-width:45%}
+.native #tabs,.native nav{display:none}
+.native #studio{height:100dvh}
+.native{padding-bottom:18px}
+[data-os=ios]{background:#f2f2f7;font-family:-apple-system,sans-serif}
+[data-os=ios] article,[data-os=ios] .pair button,[data-os=ios] #version{border:0;border-radius:22px}
+[data-os=ios] h1,[data-os=ios] .intro h2{letter-spacing:-.75px}
+[data-os=ios] .solid,[data-os=ios] #connect{border-radius:24px}
+[data-os=ios] .cell{background:#f2f2f7}
+[data-os=android]{font-family:Roboto,system-ui,sans-serif;background:#fff8f5;color:#241914}
+[data-os=android] article,[data-os=android] .pair button,[data-os=android] #version{border:none;border-radius:26px;background:#f6eae4}
+[data-os=android] article.hero,[data-os=android] #quick{background:#38231b}
+[data-os=android] article.heat{background:#fff;border:1px solid #e8d6ce}
+[data-os=android] .cell,[data-os=android] kbd{background:#fff8f5}
+[data-os=android] button:not(#map button){border-radius:32px}
+[data-os=android] h1,[data-os=android] .intro h2{font-weight:500;letter-spacing:0}

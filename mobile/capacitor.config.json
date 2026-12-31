@@ -2,6 +2,6 @@
   "appId":"xyz.velvetstudio.link",
   "appName":"Velvet Link",
   "webDir":"www",
-  "android":{"adjustMarginsForEdgeToEdge":"force","allowMixedContent":false},
+  "android":{"adjustMarginsForEdgeToEdge":"disable","allowMixedContent":false},
   "ios":{"contentInset":"automatic"}
 }
