@@ -98,6 +98,12 @@ public class MainActivity extends BridgeActivity {
             @JavascriptInterface public void navigate(int index) {
                 if(index>=0&&index<4)runOnUiThread(()->tabs.setSelectedItemId(index+1));
             }
+            @JavascriptInterface public void updateWidget(String json) {
+                if(json==null)return;
+                getSharedPreferences(VelvetWidgetProvider.PREFS, MODE_PRIVATE)
+                    .edit().putString(VelvetWidgetProvider.KEY_SNAPSHOT, json).apply();
+                VelvetWidgetProvider.refreshAll(MainActivity.this);
+            }
         },"VelvetTabs");
         bridge.getWebView().reload();
     }

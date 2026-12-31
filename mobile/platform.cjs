@@ -40,6 +40,52 @@ if(process.argv[2]==='ios'){
 }else{
   const main='android/app/src/main/';
   fs.copyFileSync('MainActivity.java',main+'java/xyz/velvetstudio/link/MainActivity.java');
+  fs.copyFileSync('VelvetWidgetProvider.java',main+'java/xyz/velvetstudio/link/VelvetWidgetProvider.java');
+  fs.mkdirSync(main+'res/layout',{recursive:true});
+  fs.mkdirSync(main+'res/xml',{recursive:true});
+  fs.writeFileSync(main+'res/drawable/velvet_widget_bg.xml',`<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+  <solid android:color="#FAF9F6"/>
+  <corners android:radius="20dp"/>
+  <stroke android:width="1dp" android:color="#E7E5DE"/>
+</shape>`);
+  fs.writeFileSync(main+'res/layout/velvet_widget.xml',`<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/w_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="14dp"
+    android:background="@drawable/velvet_widget_bg">
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+    <TextView android:id="@+id/w_model" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Velvet Link" android:textSize="12sp" android:textStyle="bold" android:textColor="#252620" android:singleLine="true"/>
+    <TextView android:id="@+id/w_updated" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="打开 App 同步" android:textSize="10sp" android:textColor="#8C8B84"/>
+  </LinearLayout>
+  <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="bottom" android:layout_marginTop="2dp">
+    <TextView android:id="@+id/w_today" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="0" android:textSize="26sp" android:textStyle="bold" android:textColor="#FC602A"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" 今日按键" android:textSize="11sp" android:textColor="#8C8B84" android:layout_marginBottom="3dp"/>
+  </LinearLayout>
+  <ImageView android:id="@+id/w_chart" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:scaleType="fitCenter" android:layout_marginTop="4dp" android:contentDescription="7 day chart"/>
+  <TextView android:id="@+id/w_lr" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="左手 50% · 右手 50%" android:textSize="10sp" android:textStyle="bold" android:textColor="#252620" android:gravity="center" android:layout_marginTop="2dp"/>
+</LinearLayout>`);
+  fs.writeFileSync(main+'res/xml/velvet_widget_info.xml',`<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp"
+    android:minHeight="110dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:updatePeriodMillis="1800000"
+    android:initialLayout="@layout/velvet_widget"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"/>`);
+  replace(main+'AndroidManifest.xml','</application>',`
+        <receiver android:name=".VelvetWidgetProvider" android:exported="true" android:label="Velvet 按键统计">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/velvet_widget_info"/>
+        </receiver>
+    </application>`);
   replace('android/variables.gradle','compileSdkVersion = 35','compileSdkVersion = 36');
   replace('android/variables.gradle','targetSdkVersion = 35','targetSdkVersion = 36');
   replace('android/build.gradle','gradle:8.7.2','gradle:8.11.1');

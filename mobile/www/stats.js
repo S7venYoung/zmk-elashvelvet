@@ -232,6 +232,43 @@ function render(){
  $('summary').textContent=!valid?'还没有这一阶段的记录。可先查看演示，了解热区和趋势。':!stageSum?'已记录的日期内没有按键。':
  '有记录的 '+valid+' 天，日均 '+fmt(Math.round(stageSum/valid))+' 次。'+dates[values.indexOf(peak)].slice(5).replace('-',' 月 ')+' 日最活跃，共 '+fmt(peak)+' 次。使用最多的位置为 '+top.map(({i})=>keyName(i)).join('、')+'，合计占 '+Math.round(top.reduce((a,x)=>a+x.c,0)/stageSum*100)+'%。'+(change===null?'两期数据不足，暂不比较。':change===0?'与上期基本持平。':'比前 '+days+' 天'+(change>0?'增加':'减少')+Math.abs(change)+'%。');
  document.querySelectorAll('nav button').forEach((b,i)=>{b.classList.toggle('active',days===[7,30,90][i]);b.onclick=()=>{days=[7,30,90][i];render()}});
+ publishWidgetSnapshot(shown,records);
+}
+
+function publishWidgetSnapshot(shown,records){
+ try{
+  const todayKey=day(0);
+  const todayCounts=records[todayKey]||[];
+  const todayTotal=todayCounts.reduce((a,b)=>a+b,0);
+  const todayLeft=positions.reduce((n,p,i)=>n+(p.left?(todayCounts[i]||0):0),0);
+  const leftPct=todayTotal?Math.round(100*todayLeft/todayTotal):50;
+  const rightPct=todayTotal?100-leftPct:50;
+  const wd=['日','一','二','三','四','五','六'];
+  const week=[],dayLabels=[];
+  for(let i=6;i>=0;i--){
+   const k=day(i);
+   const arr=records[k];
+   week.push(arr?arr.reduce((a,b)=>a+b,0):0);
+   const d=new Date(k+'T00:00:00');
+   dayLabels.push(wd[d.getDay()]);
+  }
+  const p0=shown.power?.[0],p1=shown.power?.[1];
+  const snap={
+   model:M.boardTitle,
+   today:todayTotal,
+   leftPct,
+   rightPct,
+   week,
+   days:dayLabels,
+   leftBat:typeof p0?.level==='number'?p0.level:-1,
+   rightBat:typeof p1?.level==='number'?p1.level:-1,
+   leftChg:!!p0?.charging,
+   rightChg:!!p1?.charging,
+   updated:shown.last?stamp(shown.last):'尚未同步'
+  };
+  window.VelvetTabs?.updateWidget?.(JSON.stringify(snap));
+  window.webkit?.messageHandlers?.velvetWidget?.postMessage?.(snap);
+ }catch{}
 }
 
 function openModelPicker(){

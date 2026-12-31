@@ -1,5 +1,6 @@
 
 import WebKit
+import WidgetKit
 
 // One Capacitor instance owns BLE and the draft across all system tabs.
 final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
@@ -15,6 +16,7 @@ final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
         periods.addTarget(self, action: #selector(changePeriod), for: .valueChanged)
         host.loadViewIfNeeded()
         host.webView?.configuration.userContentController.add(self, name: "velvetPage")
+        host.webView?.configuration.userContentController.add(self, name: "velvetWidget")
         let labels = ["键盘","统计","Studio","设备"]
         let icons = ["keyboard","chart.bar","paintpalette","slider.horizontal.3"]
         viewControllers = labels.indices.map { i in
@@ -70,7 +72,17 @@ final class VelvetTabs: UITabBarController, WKScriptMessageHandler {
         host.webView?.evaluateJavaScript("window.nativePage?.(1,\(periods.selectedSegmentIndex))",completionHandler:nil)
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame, let i = message.body as? Int, names.indices.contains(i) else { return }
+        guard message.frameInfo.isMainFrame else { return }
+        if message.name == "velvetWidget" {
+            guard JSONSerialization.isValidJSONObject(message.body),
+                  let data = try? JSONSerialization.data(withJSONObject: message.body, options: []) else { return }
+            UserDefaults(suiteName: "group.xyz.velvetstudio.link")?.set(data, forKey: "velvet.widget.v1")
+            if #available(iOS 14.0, *) {
+                WidgetCenter.shared.reloadAllTimelines()
+            }
+            return
+        }
+        guard let i = message.body as? Int, names.indices.contains(i) else { return }
         selectedIndex = i
     }
 }

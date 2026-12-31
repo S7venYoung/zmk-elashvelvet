@@ -49,10 +49,15 @@ jobs:
       - if: matrix.platform == 'ios'
         run: |
           plutil -insert NSBluetoothAlwaysUsageDescription -string '连接 Velvet Link 蓝牙设备，切换和上传键盘主题。' ios/App/App/Info.plist
+          if ! ruby -e "require 'xcodeproj'" 2>/dev/null; then
+            gem install --no-document xcodeproj
+          fi
+          ruby add_ios_widget.rb
           xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build -quiet
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/App.app Payload/
           file Payload/App.app/App | grep arm64
+          file Payload/App.app/PlugIns/VelvetWidgetExtension.appex/VelvetWidgetExtension | grep arm64
           zip -qry Velvet-Link-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
