@@ -12,18 +12,22 @@ export async function syncDays(ble,id,service,storage,progress){
   const now=new Date();
   const today=Math.floor(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate())/86400000);
   const localSeconds=now.getHours()*3600+now.getMinutes()*60+now.getSeconds();
+  let firstWrite=true;
   const get=async index=>{
     const command=new DataView(new ArrayBuffer(9));
     command.setUint8(0,1);command.setUint16(1,index,true);
     command.setUint16(3,today,true);command.setUint32(5,localSeconds,true);
-    await ble.write(id,service,statsUUID,command,{timeout:5000});
+    // The first encrypted GATT write triggers the OS Bluetooth pairing prompt on initial setup.
+    const writeTimeout=firstWrite?30000:10000;
+    firstWrite=false;
+    await ble.write(id,service,statsUUID,command,{timeout:writeTimeout});
     // The host retrieves each row over the split radio on a worker.
     // Read only after a complete row is ready; never reissue a pending write.
     const deadline=Date.now()+30000;
     let data;
     for(let wait=55;;wait=Math.min(250,wait+45)){
       await new Promise(resolve=>setTimeout(resolve,wait));
-      data=await ble.read(id,service,statsUUID,{timeout:5000});
+      data=await ble.read(id,service,statsUUID,{timeout:10000});
       if(data.byteLength<12||data.getUint8(0)!==1||data.getUint16(1,true)!==index)throw Error('统计数据版本或序号不符');
       const status=data.getUint8(3);
       if(status===0)break;

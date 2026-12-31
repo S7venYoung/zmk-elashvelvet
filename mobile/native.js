@@ -72,6 +72,9 @@ window.syncKeyboard = async ({silent = false, forcePick = false} = {}) => {
     });
     if (!link) return;
     connectedId = link.deviceId;
+    if (!silent) {
+      report(link.remembered ? '已连接，正在同步…' : '已连接，如弹出系统配对请点「配对」…');
+    }
     const summary = await syncDays(
       BleClient,
       link.deviceId,

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import {syncDays,statsUUID,historyKey} from './sync.js';
 const memory=new Map();
 const storage={getItem:k=>memory.get(k),setItem:(k,v)=>memory.set(k,v)};
-let index,today,status=0,pending=false,reads=0,available=false,amount=51;
+let index,today,status=0,pending=false,reads=0,available=false,amount=51,writeTimeouts=[];
 const radio={
  getServices:async()=>available?[{uuid:'svc',characteristics:[{uuid:statsUUID}]}]:[],
- write:async(id,s,c,v)=>{
+ write:async(id,s,c,v,opts)=>{
    assert.equal(v.byteLength,9);assert.equal(c,statsUUID);assert.equal(v.getUint8(0),1);
+   writeTimeouts.push(opts?.timeout);
    index=v.getUint16(1,true);today=v.getUint16(3,true);pending=true;
  },
  read:async()=>{
@@ -31,6 +32,7 @@ available=true;
 await run();await run();
 const v=JSON.parse(memory.get(historyKey));
 assert.equal(reads,12);assert.equal(Object.keys(v.days).length,2);
+assert.equal(writeTimeouts[0],30000);assert.equal(writeTimeouts[1],10000);
 assert.equal(Object.values(v.days)[1][0],51);
 assert.equal(v.power[0].uptime,45000);
 assert.equal(v.versions[0],'4d63f0d4');
